@@ -1,6 +1,6 @@
 # Handover — strata, 2026-05-24 EVE
 
-You're picking up after a long session. Read `~/rhizomatic-preset/initiatives/strata/CLAUDE.md` for repo conventions; this brief is the state at handover.
+You're picking up after a long session. Read `~/rhizomatic-preset/worktrees/strata/main/CLAUDE.md` for repo conventions; this brief is the state at handover.
 
 ## Where we are
 
