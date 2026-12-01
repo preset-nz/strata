@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "54cd1dcbb48efb31474005c840cc1d0cfa8eb4a6e85215bab1819475749b714d"
+sha256 = "d44bf67a05ba31a0d9254bd6a8f12915c19bc4920ec26b029abc9a715d9f3ff1"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
@@ -4036,7 +4036,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/facets"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
