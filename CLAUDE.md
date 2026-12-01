@@ -20,7 +20,7 @@ These shape every design call. Reference them when proposing structure, naming c
 ## Stack at a glance
 
 - **Shell:** Tauri 2 (desktop) — Rust backend invoked from a React/TS frontend.
-- **Frontend:** Vite 7 + React 19 + TypeScript 5.8.
+- **Frontend:** Vite 8 + React 19 + TypeScript 7.
 - **Rust:** orchestrator-to-be; today only the Tauri scaffold. Planned crates: `tokio`, `rayon`, `rusqlite`, `pyo3` (later), `image`.
 - **ML compute:** Python sidecar(s) for CLIP, SAM, Cellpose, optional BLIP. Subprocess dispatch (MVP) → PyO3 (later).
 - **Storage:** content-addressed filesystem for binaries; SQLite (`rusqlite`) for the feature store (embeddings, palettes, artifacts, runs).
