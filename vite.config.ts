@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
     // The @preset.nz packages ship unbuilt TypeScript. Pin the shared runtime
     // to this app's copy; facets is in the list because two copies would mean
