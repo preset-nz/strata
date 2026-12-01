@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "3fb8506e5f098ad772b4f055784125bff3439226e989604020190429b1513b16"
+sha256 = "54cd1dcbb48efb31474005c840cc1d0cfa8eb4a6e85215bab1819475749b714d"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
