@@ -15,10 +15,10 @@
   "dependencies": {
     "@base-ui/react": "^1.6.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@preset.nz/app-kit": "^0.1.5",
+    "@preset.nz/app-kit": "link:../../packages/main/app-kit",
     "@preset.nz/facets": "^0.3.2",
     "@preset.nz/preferences": "^0.2.0",
-    "@preset.nz/ux-kit": "^0.1.4",
+    "@preset.nz/ux-kit": "link:../../packages/main/ux-kit",
     "@tanstack/react-query": "^5.101.0",
     "@tauri-apps/api": "^2.12.1",
     "@tauri-apps/plugin-dialog": "^2.9.0",
