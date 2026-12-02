@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import path from "path"
-import { defineConfig, searchForWorkspaceRoot } from "vite"
+import { defineConfig } from "vite"
 
 const host = process.env.TAURI_DEV_HOST
 
@@ -33,13 +33,6 @@ export default defineConfig({
     },
   },
   server: {
-    // The path-linked packages sit outside this project's root. Goes with the link.
-    fs: {
-      allow: [
-        searchForWorkspaceRoot(process.cwd()),
-        path.resolve(import.meta.dirname, "../../packages/main"),
-      ],
-    },
     port: 1450,
     strictPort: true,
     host: host || false,

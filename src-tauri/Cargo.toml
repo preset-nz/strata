@@ -40,15 +40,10 @@ num_cpus = "1"
 hex = "0.4"
 kamadak-exif = "0.6"
 preset-preferences = { version = "0.2", features = ["tauri"] }
-preset-app-kit = "0.1.5"
+preset-app-kit = "0.1.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSEvent", "NSApplication", "block2"] }
 block2 = "0.6"
 
-
-# app-kit by path while its splash is unreleased (family-alignment: "Path dependencies are allowed").
-# Listed in runbooks/pending-releases.md. Back to registry versions after the release.
-[patch.crates-io]
-preset-app-kit = { path = "../../../packages/main/app-kit" }
