@@ -1,3 +1,4 @@
+import { splashReady } from "@preset.nz/app-kit"
 import { CardGrid } from "@preset.nz/ux-kit"
 import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -134,6 +135,8 @@ export function LibrarySheet({
       setError(String(e))
     } finally {
       loadingRef.current = false
+      // The grid has its first rows, or is empty, or failed: nothing more is coming.
+      splashReady()
     }
   }, [])
 

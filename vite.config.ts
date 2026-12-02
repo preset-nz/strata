@@ -26,6 +26,12 @@ export default defineConfig({
   },
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   clearScreen: false,
+  // The launch splash is its own page beside the app's.
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", splash: "splash.html" },
+    },
+  },
   server: {
     port: 1450,
     strictPort: true,

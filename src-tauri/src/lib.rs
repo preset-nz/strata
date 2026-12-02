@@ -1527,6 +1527,8 @@ pub fn run() {
                     .join("preset-nz")
                     .join("Projects")],
             });
+            // The launch splash, after window-state has placed the (hidden) main window.
+            preset_app_kit::splash::open(app.handle())?;
             Ok(())
         })
         .register_uri_scheme_protocol(
@@ -1569,6 +1571,8 @@ pub fn run() {
             saved_search_list,
             saved_search_put,
             saved_search_delete,
+            preset_app_kit::app_kit_splash_painted,
+            preset_app_kit::app_kit_splash_ready,
             preset_app_kit::app_kit_commands,
             preset_app_kit::app_kit_menu_state,
             preset_app_kit::app_kit_history,
