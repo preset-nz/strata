@@ -28,3 +28,4 @@ dist-ssr
 
 # Friends build
 /dist-friends-build/
+/dist-windows/
