@@ -1,3 +1,5 @@
+import { thumbUrl } from "@/lib/thumb"
+
 type Props = {
   hash: string
   filename: string
@@ -17,7 +19,7 @@ export function Thumbnail({ hash, filename, status }: Props) {
   }
   return (
     <img
-      src={`thumb://${hash}/256.jpg`}
+      src={thumbUrl(hash, 256)}
       alt={filename}
       title={filename}
       loading="lazy"
