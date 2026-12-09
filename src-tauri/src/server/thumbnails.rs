@@ -7,7 +7,11 @@ use crate::AppState;
 
 pub const SCHEME: &str = "thumb";
 
-// URI form: thumb://<hash>/<size>.jpg  (size in {256,512,1024})
+// URI forms, size in {256,512,1024}. The frontend builds them with
+// `convertFileSrc`, which percent-encodes the slash:
+//   macOS, Linux: thumb://localhost/<hash>%2F<size>.jpg
+//   Windows:      http://thumb.localhost/<hash>%2F<size>.jpg (WebView2 has no custom schemes)
+// The plain thumb://<hash>/<size>.jpg form is accepted too.
 pub fn handler<R: tauri::Runtime>(
     ctx: UriSchemeContext<'_, R>,
     request: Request<Vec<u8>>,
@@ -36,35 +40,32 @@ pub fn handler<R: tauri::Runtime>(
 }
 
 fn parse_uri(uri: &str) -> Option<(String, u32)> {
-    // tauri may surface this as `thumb://<host>/<path>` or `thumb://localhost/<host>/<path>`.
-    // Normalise by stripping the scheme and any leading host.
-    let without_scheme = uri.strip_prefix("thumb://")?;
-    let trimmed = without_scheme
-        .split_once('?')
-        .map(|(p, _)| p)
-        .unwrap_or(without_scheme);
-    let mut parts = trimmed.split('/').filter(|s| !s.is_empty());
-    let first = parts.next()?;
-    let second = parts.next();
-    let (hash, file_part) = match second {
-        // host-style: thumb://hash/size.jpg
-        Some(file) if file.ends_with(".jpg") => (first.to_string(), file),
-        // localhost-prefixed: thumb://localhost/hash/size.jpg
-        Some(file) => {
-            let third = parts.next()?;
-            if !third.ends_with(".jpg") {
-                return None;
-            }
-            (file.to_string(), third)
+    let (scheme, rest) = uri.split_once("://")?;
+    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+    let rest = rest.replace("%2F", "/").replace("%2f", "/");
+    let mut parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+    match (scheme, parts.first().copied()) {
+        ("thumb", Some("localhost")) => {
+            parts.remove(0);
         }
-        None => return None,
+        ("http" | "https", Some(host)) if host.starts_with("thumb.localhost") => {
+            parts.remove(0);
+        }
+        ("thumb", _) => {}
+        _ => return None,
+    }
+    let [hash, file] = parts.as_slice() else {
+        return None;
     };
-    let size_str = file_part.strip_suffix(".jpg")?;
-    let size: u32 = size_str.parse().ok()?;
+    // The hash names a folder in the store; anything but hex could leave it.
+    if hash.is_empty() || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let size: u32 = file.strip_suffix(".jpg")?.parse().ok()?;
     if !matches!(size, 256 | 512 | 1024) {
         return None;
     }
-    Some((hash, size))
+    Some((hash.to_string(), size))
 }
 
 fn not_found() -> Response<Vec<u8>> {
@@ -72,4 +73,58 @@ fn not_found() -> Response<Vec<u8>> {
         .status(StatusCode::NOT_FOUND)
         .body(Vec::new())
         .expect("builder")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_uri;
+
+    fn parsed(uri: &str) -> Option<(String, u32)> {
+        parse_uri(uri)
+    }
+
+    #[test]
+    fn reads_the_macos_form_from_convert_file_src() {
+        assert_eq!(
+            parsed("thumb://localhost/abc123%2F256.jpg"),
+            Some(("abc123".into(), 256))
+        );
+    }
+
+    #[test]
+    fn reads_the_windows_form_from_convert_file_src() {
+        assert_eq!(
+            parsed("http://thumb.localhost/abc123%2F1024.jpg"),
+            Some(("abc123".into(), 1024))
+        );
+        assert_eq!(
+            parsed("https://thumb.localhost/abc123%2F512.jpg"),
+            Some(("abc123".into(), 512))
+        );
+    }
+
+    #[test]
+    fn reads_unencoded_and_host_style_forms() {
+        assert_eq!(
+            parsed("thumb://abc123/256.jpg"),
+            Some(("abc123".into(), 256))
+        );
+        assert_eq!(
+            parsed("thumb://localhost/abc123/256.jpg"),
+            Some(("abc123".into(), 256))
+        );
+        assert_eq!(
+            parsed("http://thumb.localhost/abc123/256.jpg?v=1"),
+            Some(("abc123".into(), 256))
+        );
+    }
+
+    #[test]
+    fn refuses_other_hosts_sizes_and_shapes() {
+        assert_eq!(parsed("http://evil.localhost/abc123%2F256.jpg"), None);
+        assert_eq!(parsed("thumb://localhost/abc123%2F300.jpg"), None);
+        assert_eq!(parsed("thumb://localhost/abc123%2F256.png"), None);
+        assert_eq!(parsed("thumb://localhost/a/b/256.jpg"), None);
+        assert_eq!(parsed("thumb://localhost/..%2F256.jpg"), None);
+    }
 }

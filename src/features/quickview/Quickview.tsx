@@ -1,6 +1,7 @@
 import { Crosshair } from "@phosphor-icons/react"
 import { QuickView } from "@preset.nz/ux-kit"
 import { registerOverlay } from "@/lib/overlay"
+import { thumbUrl } from "@/lib/thumb"
 import { cn } from "@/lib/utils"
 import { MarkerOverlay } from "./MarkerOverlay"
 import {
@@ -78,7 +79,7 @@ export function Quickview({ items, index, onClose, onIndexChange }: Props) {
           // of it land on the picture, not on letterbox space.
           <div className="relative max-h-full max-w-full">
             <img
-              src={`thumb://${item.hash}/1024.jpg`}
+              src={thumbUrl(item.hash, 1024)}
               alt={item.filename}
               className="block max-h-[calc(100svh-7rem)] max-w-full shadow-2xl"
             />
