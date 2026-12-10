@@ -1,0 +1,234 @@
+//! Describe: a local model writes a description and tags for each image, and
+//! another embeds them for search by meaning. This module holds what the
+//! user set in Settings ▸ Description; the later stories grow it.
+//!
+//! `settings` is the only reader of the `describe.*` preference ids.
+
+use preset_agent_kit::client::{self, Http, ModelEntry};
+use preset_preferences::Preferences;
+use serde::{Deserialize, Serialize};
+
+use crate::preferences::{
+    DESCRIBE_API_KEY, DESCRIBE_BASE_URL, DESCRIBE_EMBEDDING_MODEL, DESCRIBE_LANGUAGE,
+    DESCRIBE_MODEL,
+};
+
+/// The language the descriptions and tags are written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    English,
+    German,
+}
+
+impl Language {
+    /// The preference value (`describe.language`).
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::English => "en",
+            Language::German => "de",
+        }
+    }
+
+    #[allow(dead_code)] // read by `settings`, which story 02 first calls
+    fn from_code(code: &str) -> Self {
+        if code == "de" {
+            Language::German
+        } else {
+            Language::English
+        }
+    }
+}
+
+/// Everything the user set. `embedding_model` is empty until they pick one:
+/// describing works without it, search by meaning doesn't.
+#[allow(dead_code)] // first read by story 02 (the describing run)
+#[derive(Debug, Clone)]
+pub struct DescribeSettings {
+    /// Server, key and model, in the form the agent kit's client takes.
+    pub client: client::Settings,
+    pub embedding_model: String,
+    pub language: Language,
+}
+
+/// The language Settings starts on: German for a German system, else English.
+pub fn default_language() -> &'static str {
+    language_for_locale(sys_locale::get_locale().as_deref())
+}
+
+fn language_for_locale(locale: Option<&str>) -> &'static str {
+    match locale {
+        Some(l) if l.to_ascii_lowercase().starts_with("de") => Language::German.code(),
+        _ => Language::English.code(),
+    }
+}
+
+/// The saved settings, or `None` until a server and a model are set. An
+/// empty model means not set, never "whatever is loaded".
+#[allow(dead_code)] // first called by story 02 (the describing run)
+pub fn settings(prefs: &Preferences) -> Option<DescribeSettings> {
+    let text = |id: &str| prefs.get_text(id).unwrap_or_default().trim().to_string();
+    let base_url = text(DESCRIBE_BASE_URL);
+    let model = text(DESCRIBE_MODEL);
+    if base_url.is_empty() || model.is_empty() {
+        return None;
+    }
+    Some(DescribeSettings {
+        client: client::Settings {
+            base_url,
+            model,
+            api_key: text(DESCRIBE_API_KEY),
+            ..client::Settings::default()
+        },
+        embedding_model: text(DESCRIBE_EMBEDDING_MODEL),
+        language: Language::from_code(&text(DESCRIBE_LANGUAGE)),
+    })
+}
+
+/// A model server the Settings dropdown offers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownServer {
+    pub name: String,
+    pub base_url: String,
+    /// Host and port, for a second line of text.
+    pub address: String,
+}
+
+/// The agent kit's `KNOWN_SERVERS`, the one list.
+pub fn servers() -> Vec<KnownServer> {
+    client::KNOWN_SERVERS
+        .iter()
+        .map(|(name, url)| KnownServer {
+            name: (*name).to_string(),
+            base_url: (*url).to_string(),
+            address: client::address(url),
+        })
+        .collect()
+}
+
+fn http(base_url: String, api_key: String) -> Http {
+    Http::new(&client::Settings {
+        base_url,
+        api_key,
+        ..client::Settings::default()
+    })
+}
+
+/// The chat models the server at `base_url` offers. Blocking.
+pub fn chat_models(base_url: String, api_key: String) -> Result<Vec<ModelEntry>, String> {
+    http(base_url, api_key).models()
+}
+
+/// The embedding models the server offers. Blocking.
+pub fn embedding_models(base_url: String, api_key: String) -> Result<Vec<ModelEntry>, String> {
+    http(base_url, api_key).embedding_models()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preferences::schema;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+
+    fn prefs() -> (Preferences, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("strata-describe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = Preferences::open(
+            schema(Path::new("/tmp/store"), Path::new("/tmp/catalog.sqlite")),
+            dir.join("preferences.toml"),
+        );
+        (p, dir)
+    }
+
+    #[test]
+    fn settings_are_none_until_a_model_is_set() {
+        let (p, dir) = prefs();
+        assert!(settings(&p).is_none());
+        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+        let s = settings(&p).expect("server and model are set");
+        assert_eq!(s.client.model, "qwen3-vl-8b");
+        assert_eq!(s.client.base_url, client::KNOWN_SERVERS[0].1);
+        assert!(s.embedding_model.is_empty());
+        p.set(DESCRIBE_EMBEDDING_MODEL, "qwen3-embedding").unwrap();
+        p.set(DESCRIBE_API_KEY, " k ").unwrap();
+        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
+        let s = settings(&p).unwrap();
+        assert_eq!(s.embedding_model, "qwen3-embedding");
+        assert_eq!(s.client.api_key, "k");
+        assert_eq!(s.language, Language::German);
+        p.set(DESCRIBE_BASE_URL, "").unwrap();
+        assert!(settings(&p).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn language_follows_the_locale() {
+        assert_eq!(language_for_locale(Some("de-DE")), "de");
+        assert_eq!(language_for_locale(Some("en-NZ")), "en");
+        assert_eq!(language_for_locale(None), "en");
+    }
+
+    #[test]
+    fn servers_are_the_known_ones() {
+        let s = servers();
+        assert_eq!(s.len(), client::KNOWN_SERVERS.len());
+        assert_eq!(s[0].name, "oMLX");
+        assert_eq!(s[0].address, "localhost:8000");
+        assert_eq!(s[1].name, "LM Studio");
+    }
+
+    /// Answers every request with `body` until the process ends; returns the base URL.
+    fn stub(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        format!("http://127.0.0.1:{port}/v1")
+    }
+
+    // LM Studio's listing: chat, vision and embedding models with a type.
+    const LM_STUDIO: &str = r#"{"data":[
+        {"id":"qwen3-vl-8b-instruct","type":"vlm","state":"loaded"},
+        {"id":"text-embedding-qwen3-embedding-0.6b","type":"embeddings","state":"not-loaded"}]}"#;
+
+    #[test]
+    fn models_are_split_by_kind() {
+        let url = stub(LM_STUDIO);
+        let chat: Vec<_> = chat_models(url.clone(), String::new())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(chat, ["qwen3-vl-8b-instruct"]);
+        let embed: Vec<_> = embedding_models(url, String::new())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(embed, ["text-embedding-qwen3-embedding-0.6b"]);
+    }
+
+    #[test]
+    fn a_dead_address_says_nothing_answers() {
+        // Bind, note the port, drop: nothing listens there any more.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let err = chat_models(format!("http://127.0.0.1:{port}/v1"), String::new()).unwrap_err();
+        assert!(err.contains("Nothing answers"), "{err}");
+    }
+}

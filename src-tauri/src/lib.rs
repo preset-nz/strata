@@ -1,6 +1,7 @@
 mod collection;
 mod curation;
 mod db;
+mod describe;
 mod gestures;
 mod history;
 mod ingest;
@@ -67,6 +68,36 @@ struct PrescanSummary {
     folders: Vec<FolderRow>,
     /// Whether source files stay put, so the confirmation's wording is true.
     keep_source_files: bool,
+}
+
+/// The model servers Settings ▸ Description offers, from the agent kit.
+#[tauri::command]
+fn describe_servers() -> Vec<describe::KnownServer> {
+    describe::servers()
+}
+
+/// The vision models at `base_url`. Takes the typed values, not the saved
+/// ones, so the list refreshes before the save lands. Errors are the agent
+/// kit's own sentences.
+#[tauri::command]
+async fn describe_models(
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
+    tokio::task::spawn_blocking(move || describe::chat_models(base_url, api_key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The embedding models at `base_url`, for the Search model dropdown.
+#[tauri::command]
+async fn describe_embedding_models(
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
+    tokio::task::spawn_blocking(move || describe::embedding_models(base_url, api_key))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1536,6 +1567,9 @@ pub fn run() {
             crate::server::thumbnails::handler,
         )
         .invoke_handler(tauri::generate_handler![
+            describe_servers,
+            describe_models,
+            describe_embedding_models,
             ingest_prescan,
             ingest_start,
             last_batch,

@@ -6,16 +6,16 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "f41e496c373d0818b5053d7c3217717ff404c77c5ff34cea0eb6d92398ea242f"
+sha256 = "be38577c31732c026fac375ae8180162d3d5984f065820f7a5a5232df6ad1823"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "53867677c2189f65b46015f51221b2dfb6250a655a55836601869aa1db810e7f"
+sha256 = "1b6423c7aaa5870ef61da3eb4a000681c075a4a9eb4343ec8791de1b4940b40c"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "0f3dea50373974c6d6969cf81c226fd6cebeb8f7e71cd7417e382c06511ad50c"
+sha256 = "a2b0b45459bd1a3971c7731aa0710ee786b43c6f4e39818cdbf2fadbad74b4f5"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2155,6 +2155,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "preset-agent-kit"
+version = "0.2.1"
+source = "path"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "preset-app-kit"
 version = "0.1.9"
 source = "registry"
@@ -2699,6 +2707,14 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "sys-locale"
+version = "0.3.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "system-deps"
 version = "7.0.8"
 source = "registry"
@@ -3123,6 +3139,22 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "ureq"
+version = "3.6.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "ureq-proto"
+version = "0.7.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "url"
 version = "2.5.9"
 source = "registry"
@@ -3143,6 +3175,14 @@ name = "urlpattern"
 version = "0.6.0"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "utf8-zero"
+version = "0.8.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]

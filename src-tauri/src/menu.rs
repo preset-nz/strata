@@ -5,21 +5,36 @@
 //! between View and Window.
 
 use preset_app_kit::{AppKit, Command, MenuName};
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use crate::history::Curation;
+
+/// Event telling the Settings window to scroll a section into view.
+pub const SETTINGS_GOTO: &str = "settings://goto";
 
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 
 /// Show the Settings window, creating it the first time. Same frontend, told
 /// apart by `?window=settings`; `@preset.nz/preferences` fills it.
-fn open_settings<R: Runtime>(app: &AppHandle<R>) {
+///
+/// `section` is a section id (`describe`): an open window is told with
+/// `settings://goto`, a new one reads it from the URL, and either scrolls that
+/// section into view. The schema has no pages, so a section is the finest
+/// address there is.
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>, section: Option<&str>) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
         let _ = w.set_focus();
+        if let Some(section) = section {
+            let _ = app.emit_to("settings", SETTINGS_GOTO, section);
+        }
         return;
     }
-    let url = WebviewUrl::App("index.html?window=settings".into());
+    let url = match section {
+        Some(s) => format!("index.html?window=settings&section={s}"),
+        None => "index.html?window=settings".to_string(),
+    };
+    let url = WebviewUrl::App(url.into());
     let _ = WebviewWindowBuilder::new(app, "settings", url)
         .title("Settings")
         .inner_size(560.0, 520.0)
@@ -107,7 +122,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .commands(commands())
         .on_command(|app, id| match id {
             "app.settings" => {
-                open_settings(app);
+                open_settings(app, None);
                 true
             }
             _ => false,

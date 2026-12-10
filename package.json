@@ -15,6 +15,7 @@
   "dependencies": {
     "@base-ui/react": "^1.6.0",
     "@phosphor-icons/react": "^2.1.10",
+    "@preset.nz/agent-kit": "link:../../packages/main/agent-kit",
     "@preset.nz/app-kit": "^0.1.9",
     "@preset.nz/facets": "^0.3.2",
     "@preset.nz/preferences": "^0.2.0",

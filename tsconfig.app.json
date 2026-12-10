@@ -23,8 +23,13 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
+    /* agent-kit is linked from the packages checkout, which has no
+       node_modules: its react and ux-kit imports resolve to this app's. */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "@preset.nz/ux-kit": ["./node_modules/@preset.nz/ux-kit/src/index.ts"]
     }
   },
   "include": ["src"]
