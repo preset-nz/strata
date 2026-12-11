@@ -540,12 +540,13 @@ pub fn meaning_hits(
         client.base_url = serving.server.clone();
     }
     let embedder = Arc::new(Http::new(&client));
+    let style = vector::query_style(&serving.name);
     let Some(query) = vector::query_vector(
         cache,
         embedder,
         serving.id,
         &serving.name,
-        typed,
+        &format!("{}{typed}", style.prefix),
         vector::QUERY_BUDGET,
     ) else {
         return Vec::new();
@@ -555,7 +556,7 @@ pub fn meaning_hits(
         &conn,
         serving.id,
         &query,
-        vector::MEANING_FLOOR,
+        style.floor,
         vector::MEANING_CAP,
         filters,
     )

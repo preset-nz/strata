@@ -17,12 +17,17 @@ use crate::describe::prompt::{self, Described, MAX_TOKENS, PROMPT};
 use crate::search;
 use crate::store::StoreRoot;
 
-pub const STAGE_VERSION: &str = "description-v1";
+/// v2: prompt D (describe.md, Search eval, 2026-12-11). Rows from an older
+/// prompt count as pending, so the pass describes them again; fields the
+/// user edited are kept.
+pub const STAGE_VERSION: &str = "description-v2";
 
 /// The German row: the English description and tags, translated
 /// (`describe::translate`). Its own version, so a better translation prompt
 /// can mark the old rows out of date without touching the English ones.
-pub const STAGE_VERSION_DE: &str = "description-de-v1";
+/// v2 follows the English v2: a German row translated from an older English
+/// description is out of date with it.
+pub const STAGE_VERSION_DE: &str = "description-de-v2";
 
 /// The language row the model describes in.
 pub const LANGUAGE_DE: &str = "de";
@@ -228,7 +233,7 @@ mod tests {
         assert_eq!(body["temperature"], 0.0);
         assert_eq!(body["top_k"], 1);
         assert_eq!(body["seed"], 7);
-        assert_eq!(body["max_tokens"], 300);
+        assert_eq!(body["max_tokens"], MAX_TOKENS);
         assert!(body.get("response_format").is_none());
         let url = body["messages"][0]["content"][1]["image_url"]["url"]
             .as_str()

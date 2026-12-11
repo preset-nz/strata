@@ -2,20 +2,23 @@
 //!
 //! The answer is JSON by instruction only: never `response_format`, which
 //! makes LM Studio answer empty (agent-kit's `body`). Runaway tag lists are
-//! held off by the prompt's "at most 8", `MAX_TOKENS`, and `parse`, which
+//! held off by the prompt's "at most 12", `MAX_TOKENS`, and `parse`, which
 //! keeps the first `MAX_TAGS`.
 
 use serde::Deserialize;
 use serde_json::Value as Json;
 
-/// The proof of concept's English prompt (describe.md, 2026-12-09), with
-/// the tag count lowered to the cap. It goes in the user message beside the
-/// image, as it did when it was measured.
-pub const PROMPT: &str = "You catalogue a family photo library so it can be searched by words. \
+/// The English prompt: prompt D of the search eval (describe.md, Search
+/// eval, 2026-12-11). Longer than the proof of concept's, with the kind of
+/// image, its look and its mood, so searches in a person's own words find
+/// it. It goes in the user message beside the image, as it was measured.
+pub const PROMPT: &str = "You catalogue an image library so people can find images later by describing them in their own words. \
 Look at the image and answer with JSON only, no prose, no code fence:\n\
-{\"description\": \"<one or two plain sentences: what is shown, where, what is happening>\", \
-\"tags\": [\"<at most 8 lowercase single words or short nouns a person might search for: \
-objects, animals, people (by role, never by name), place, season, activity, text visible>\"], \
+{\"description\": \"<two or three plain sentences: what is shown and where; \
+what kind of image it is (photo, drawing, render, scan, micrograph) and its style; \
+the main shapes, colours and textures; the mood or feeling it gives (for example calm, eerie, playful, unsettling)>\", \
+\"tags\": [\"<at most 12 lowercase single words or short nouns a person might search for: \
+objects, animals, people (by role, never by name), materials, place, season, activity, colours, text visible>\"], \
 \"kind\": \"<one of: photo, screenshot, document, illustration, render>\"}\n\
 Name only what you can see. Write in English.";
 
@@ -35,15 +38,16 @@ search tag below. Use common everyday German, lowercase, one or two words; never
 an English word unless it is a name, brand or text printed in the photo. Answer with a \
 JSON object only, mapping each English tag to its German tag: {\"<english>\": \"<deutsch>\"}\n\n";
 
-/// A translation is about 150 tokens; room for the tags' map too.
-pub const TRANSLATE_MAX_TOKENS: u32 = 400;
+/// A translation of a two-to-three-sentence description is about 150
+/// tokens; room for the tags' map too.
+pub const TRANSLATE_MAX_TOKENS: u32 = 500;
 
-/// A description is about 90 tokens; 300 leaves room and stops a runaway
-/// tag list early.
-pub const MAX_TOKENS: u32 = 300;
+/// A description with its tags is about 150 tokens; 650 leaves room (the
+/// eval saw no reply cut short) and still stops a runaway tag list.
+pub const MAX_TOKENS: u32 = 650;
 
 /// Tags kept from an answer, in the model's order.
-pub const MAX_TAGS: usize = 8;
+pub const MAX_TAGS: usize = 12;
 
 /// The kinds an answer may name.
 pub const KINDS: [&str; 5] = ["photo", "illustration", "screenshot", "document", "render"];
@@ -161,12 +165,12 @@ mod tests {
     fn forty_tags_are_capped_and_deduplicated() {
         let tags: Vec<String> = (0..40).map(|n| format!("\"Tag{}\"", n % 5)).collect();
         let mut tags = tags.join(",");
-        tags.push_str(",\"a\",\"b\",\"c\",\"d\"");
+        tags.push_str(",\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"");
         let reply = format!(r#"{{"description":"x","tags":[{tags}],"kind":"render"}}"#);
         let d = parse(&reply, None).unwrap();
         assert_eq!(
             d.tags,
-            ["tag0", "tag1", "tag2", "tag3", "tag4", "a", "b", "c"]
+            ["tag0", "tag1", "tag2", "tag3", "tag4", "a", "b", "c", "d", "e", "f", "g"]
         );
     }
 

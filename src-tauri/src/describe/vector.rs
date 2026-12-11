@@ -25,10 +25,37 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 use crate::db::Db;
 
-/// Below this cosine similarity (above `1 - MEANING_FLOOR` cosine distance) an
-/// image doesn't match the meaning of the query. A starting value, to be
-/// tuned on real photos with the recommended embedder (handover, 2026-12-11).
+/// Below this cosine similarity (above `1 - floor` cosine distance) an image
+/// doesn't match the meaning of the query, for a Search model with no
+/// measured cutoff of its own (`query_style`).
 pub const MEANING_FLOOR: f32 = 0.5;
+
+/// How a search is embedded for a Search model, and the cutoff measured
+/// with it. Descriptions are always embedded plain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QueryStyle {
+    pub prefix: &'static str,
+    pub floor: f32,
+}
+
+/// Qwen3-Embedding is trained to take a search behind a one-line
+/// instruction. With it, right and wrong separate best near 0.4; at 0.5
+/// half the right images were cut (describe.md, Search eval, 2026-12-11).
+const QWEN3_QUERY: QueryStyle = QueryStyle {
+    prefix: "Instruct: Given a search query, retrieve image descriptions that match it\nQuery: ",
+    floor: 0.4,
+};
+
+pub fn query_style(model: &str) -> QueryStyle {
+    if model.to_lowercase().contains("qwen3-embedding") {
+        QWEN3_QUERY
+    } else {
+        QueryStyle {
+            prefix: "",
+            floor: MEANING_FLOOR,
+        }
+    }
+}
 
 /// At most this many meaning-only hits join a result: the nearest ones.
 pub const MEANING_CAP: usize = 50;
