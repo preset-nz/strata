@@ -1,17 +1,28 @@
 //! Describe: a local model writes a description and tags for each image, and
 //! another embeds them for search by meaning. This module holds what the
-//! user set in Settings ▸ Description; the later stories grow it.
+//! user set in Settings ▸ Description and starts the describing pass
+//! (`pass`); the stage itself is `ingest::stages::description`.
 //!
-//! `settings` is the only reader of the `describe.*` preference ids.
+//! `settings` and `auto` are the only readers of the `describe.*`
+//! preference ids.
+
+pub mod pass;
+pub mod prompt;
+
+use std::sync::Arc;
 
 use preset_agent_kit::client::{self, Http, ModelEntry};
 use preset_preferences::Preferences;
 use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
 
+use crate::db::Db;
 use crate::preferences::{
-    DESCRIBE_API_KEY, DESCRIBE_BASE_URL, DESCRIBE_EMBEDDING_MODEL, DESCRIBE_LANGUAGE,
-    DESCRIBE_MODEL,
+    DESCRIBE_API_KEY, DESCRIBE_AUTO, DESCRIBE_BASE_URL, DESCRIBE_EMBEDDING_MODEL,
+    DESCRIBE_LANGUAGE, DESCRIBE_MODEL,
 };
+use crate::store::StoreRoot;
+use pass::{Control, HeavyJob, Pass, Start, Timing};
 
 /// The language the descriptions and tags are written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +40,6 @@ impl Language {
         }
     }
 
-    #[allow(dead_code)] // read by `settings`, which story 02 first calls
     fn from_code(code: &str) -> Self {
         if code == "de" {
             Language::German
@@ -41,12 +51,13 @@ impl Language {
 
 /// Everything the user set. `embedding_model` is empty until they pick one:
 /// describing works without it, search by meaning doesn't.
-#[allow(dead_code)] // first read by story 02 (the describing run)
 #[derive(Debug, Clone)]
 pub struct DescribeSettings {
     /// Server, key and model, in the form the agent kit's client takes.
     pub client: client::Settings,
+    #[allow(dead_code)] // first read by story 05 (search by meaning)
     pub embedding_model: String,
+    #[allow(dead_code)] // first read by story 06 (Deutsch)
     pub language: Language,
 }
 
@@ -64,7 +75,6 @@ fn language_for_locale(locale: Option<&str>) -> &'static str {
 
 /// The saved settings, or `None` until a server and a model are set. An
 /// empty model means not set, never "whatever is loaded".
-#[allow(dead_code)] // first called by story 02 (the describing run)
 pub fn settings(prefs: &Preferences) -> Option<DescribeSettings> {
     let text = |id: &str| prefs.get_text(id).unwrap_or_default().trim().to_string();
     let base_url = text(DESCRIBE_BASE_URL);
@@ -82,6 +92,78 @@ pub fn settings(prefs: &Preferences) -> Option<DescribeSettings> {
         embedding_model: text(DESCRIBE_EMBEDDING_MODEL),
         language: Language::from_code(&text(DESCRIBE_LANGUAGE)),
     })
+}
+
+/// Whether new images are described without being asked for.
+pub fn auto(prefs: &Preferences) -> bool {
+    prefs.get_bool(DESCRIBE_AUTO).unwrap_or(false)
+}
+
+/// The describing pass's state, managed by Tauri. One pass at a time.
+pub struct DescribeState {
+    pass: Arc<Pass>,
+}
+
+impl DescribeState {
+    pub fn new(db: Arc<Db>, store: StoreRoot, heavy: HeavyJob) -> Self {
+        Self {
+            pass: Arc::new(Pass {
+                db,
+                store,
+                control: Arc::new(Control::default()),
+                heavy,
+                timing: Timing::default(),
+            }),
+        }
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.pass.control
+    }
+
+    pub fn db(&self) -> &Db {
+        &self.pass.db
+    }
+}
+
+/// Starts a pass thread when `start` says so.
+pub fn spawn(app: &AppHandle, start: Start) {
+    if !start.0 {
+        return;
+    }
+    let pass = app.state::<DescribeState>().pass.clone();
+    let prefs = app.state::<Preferences>().inner().clone();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        pass.run(
+            || settings(&prefs).map(|s| s.client),
+            |p| {
+                let _ = app.emit(pass::PROGRESS_EVENT, p);
+            },
+        );
+    });
+}
+
+/// At launch: picks up where the last session stopped, when it describes
+/// by itself.
+pub fn schedule(app: &AppHandle) {
+    kick(app);
+}
+
+/// New images arrived (an import finished): wakes the pass or starts one,
+/// when a model is set and `describe.auto` is on.
+pub fn kick(app: &AppHandle) {
+    let (Some(state), Some(prefs)) = (
+        app.try_state::<DescribeState>(),
+        app.try_state::<Preferences>(),
+    ) else {
+        return;
+    };
+    if !auto(&prefs) || settings(&prefs).is_none() {
+        return;
+    }
+    let start = state.control().kick();
+    spawn(app, start);
 }
 
 /// A model server the Settings dropdown offers.

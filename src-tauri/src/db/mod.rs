@@ -282,6 +282,40 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ALTER TABLE saved_search ADD COLUMN project_key TEXT;
     "#,
     ),
+    // v8 — Describe (`describe/`, `ingest/stages/description.rs`). One row
+    // per image and language: what the model wrote, or why it couldn't. The
+    // edited flags keep the user's own text through a re-run. describe_rate
+    // keeps the median time per image of each model, for the time left.
+    (
+        8,
+        r#"
+    CREATE TABLE image_description (
+        image_id TEXT NOT NULL,
+        language TEXT NOT NULL,
+        status TEXT NOT NULL,
+        description TEXT,
+        tags TEXT,
+        kind TEXT,
+        error TEXT,
+        model TEXT,
+        stage_version TEXT NOT NULL,
+        ran_at TEXT NOT NULL,
+        description_edited INTEGER NOT NULL DEFAULT 0,
+        tags_edited INTEGER NOT NULL DEFAULT 0,
+        edited_at TEXT,
+        PRIMARY KEY (image_id, language)
+    );
+
+    CREATE INDEX idx_image_description_status ON image_description(status);
+
+    CREATE TABLE describe_rate (
+        model TEXT PRIMARY KEY,
+        median_ms INTEGER NOT NULL,
+        images INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
+    ),
 ];
 
 fn apply_migrations(conn: &Connection) -> Result<()> {

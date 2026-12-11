@@ -152,6 +152,8 @@ pub async fn run_batch(
                 failed,
             },
         );
+        // New images: the describing pass takes them, when it runs by itself.
+        crate::describe::kick(&app_clone);
     });
 
     Ok(result)

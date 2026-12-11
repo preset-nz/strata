@@ -43,6 +43,8 @@ pub struct AppState {
     pub last_scan: Arc<std::sync::Mutex<Option<PrescanResult>>>,
     /// Where projects live: `~/preset-nz/Projects` (work-projects.md).
     pub project_roots: Vec<PathBuf>,
+    /// A heavy GPU job holding the card; the describing pass waits for it.
+    pub heavy_job: describe::pass::HeavyJob,
 }
 
 fn ingest_options(prefs: &Preferences) -> IngestOptions {
@@ -98,6 +100,90 @@ async fn describe_embedding_models(
     tokio::task::spawn_blocking(move || describe::embedding_models(base_url, api_key))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Describes images: `ids` first (Draw Things images included), or the
+/// library's undescribed images when `None`. `again` describes images that
+/// already have a description too, keeping fields the user edited. Resumes a
+/// paused pass. Returns how many images it took on.
+#[tauri::command]
+fn describe_start(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+    ids: Option<Vec<String>>,
+    again: bool,
+) -> Result<usize, String> {
+    if describe::settings(&prefs).is_none() {
+        return Err("No describing model is set. Pick one in Settings ▸ Description.".into());
+    }
+    let (ids, count) = {
+        let conn = state.db().0.lock().unwrap();
+        match (ids, again) {
+            (Some(ids), _) => {
+                let n = ids.len();
+                (ids, n)
+            }
+            (None, true) => {
+                let ids = describe::pass::eligible_ids(&conn).map_err(|e| e.to_string())?;
+                let n = ids.len();
+                (ids, n)
+            }
+            (None, false) => {
+                let n = describe::pass::pending(&conn)
+                    .map_err(|e| e.to_string())?
+                    .len();
+                (Vec::new(), n)
+            }
+        }
+    };
+    let start = state.control().enqueue(ids, again);
+    describe::spawn(&app, start);
+    Ok(count)
+}
+
+/// Pauses after the image in progress and unloads the model.
+#[tauri::command]
+fn describe_pause(app: AppHandle, state: State<'_, describe::DescribeState>) {
+    let progress = state.control().pause();
+    let _ = app.emit(describe::pass::PROGRESS_EVENT, &progress);
+}
+
+#[tauri::command]
+fn describe_resume(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+) -> Result<(), String> {
+    if describe::settings(&prefs).is_none() {
+        return Err("No describing model is set. Pick one in Settings ▸ Description.".into());
+    }
+    let start = state.control().resume();
+    describe::spawn(&app, start);
+    let _ = app.emit(describe::pass::PROGRESS_EVENT, state.control().progress());
+    Ok(())
+}
+
+/// The pass's progress now, for a view that opens mid-run.
+#[tauri::command]
+fn describe_status(state: State<'_, describe::DescribeState>) -> describe::pass::DescribeProgress {
+    state.control().progress()
+}
+
+/// How many library images wait for a description.
+#[tauri::command]
+fn describe_pending_count(state: State<'_, describe::DescribeState>) -> Result<usize, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::pending(&conn)
+        .map(|p| p.len())
+        .map_err(|e| e.to_string())
+}
+
+/// The images whose last describing failed.
+#[tauri::command]
+fn describe_failed_ids(state: State<'_, describe::DescribeState>) -> Result<Vec<String>, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::failed_ids(&conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -985,6 +1071,7 @@ fn purge_one(
         // The prompt and generation stay: the record outlives the output.
         "DELETE FROM generation_output WHERE image_id = ?",
         "DELETE FROM provenance_checked WHERE image_id = ?",
+        "DELETE FROM image_description WHERE image_id = ?",
         "DELETE FROM images WHERE id = ?",
     ] {
         conn.execute(sql, params![id]).map_err(|e| e.to_string())?;
@@ -1544,8 +1631,16 @@ pub fn run() {
                 });
             }
 
+            let heavy_job = describe::pass::HeavyJob::default();
+            app.manage(describe::DescribeState::new(
+                db.clone(),
+                store.clone(),
+                heavy_job.clone(),
+            ));
             app.manage(prefs.clone());
+            describe::schedule(app.handle());
             app.manage(AppState {
+                heavy_job,
                 db,
                 store,
                 job_lock: Arc::new(AsyncMutex::new(())),
@@ -1570,6 +1665,12 @@ pub fn run() {
             describe_servers,
             describe_models,
             describe_embedding_models,
+            describe_start,
+            describe_pause,
+            describe_resume,
+            describe_status,
+            describe_pending_count,
+            describe_failed_ids,
             ingest_prescan,
             ingest_start,
             last_batch,
@@ -1921,6 +2022,39 @@ mod catalog_round_trip {
         };
         assert_eq!(in_coll(&coll), 1);
         assert_eq!(in_coll("other"), 0);
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_description_is_searchable_and_purged_with_its_image() {
+        let (db, dir) = catalog();
+        ingest_one(&db, &dir);
+        let conn = db.0.lock().unwrap();
+        let described = describe::prompt::Described {
+            description: "A frog on wet moss.".into(),
+            tags: vec!["frog".into()],
+            kind: "photo".into(),
+        };
+        ingest::stages::description::write_described(&conn, IMAGE, "m", &described).unwrap();
+        let hits = |word: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM image_search WHERE image_search MATCH ?",
+                params![word],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(hits("keywords:frog"), 1, "a tag beside the IPTC keywords");
+        assert_eq!(hits("keywords:mould"), 1, "IPTC keywords kept");
+        assert_eq!(hits("caption:moss"), 1);
+
+        let store = crate::store::StoreRoot::new(dir.join("store"));
+        purge_one(&conn, &store, IMAGE).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM image_description", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }

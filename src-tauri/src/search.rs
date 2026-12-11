@@ -7,14 +7,16 @@
 //! (`reindex`), so the index never holds anything the catalog doesn't.
 
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// Column weights for `bm25()`, in column order after `image_id`: the prompt
 /// counts most, then keywords, caption, and the filename last, since a
 /// Draw Things filename is a truncated copy of the prompt.
 pub const BM25_WEIGHTS: &str = "0.0, 10.0, 5.0, 3.0, 1.0";
 
-/// Rebuilds one image's row from the catalog.
+/// Rebuilds one image's row from the catalog. Keywords are IPTC's, then a
+/// description's tags; the caption is IPTC's, then the description, so an
+/// existing caption keeps its place (describe.md, Shape).
 pub fn reindex(conn: &Connection, image_id: &str) -> Result<()> {
     conn.execute(
         "DELETE FROM image_search WHERE image_id = ?",
@@ -29,14 +31,22 @@ pub fn reindex(conn: &Connection, image_id: &str) -> Result<()> {
                        JOIN generation g ON g.generation_id = go.generation_id
                        JOIN prompt pr ON pr.prompt_id = g.prompt_id
                       WHERE go.image_id = i.id LIMIT 1),
-                    (SELECT group_concat(keyword, ' ') FROM image_keyword WHERE image_id = i.id),
-                    m.iptc_caption
+                    concat_ws(' ',
+                        (SELECT group_concat(keyword, ' ') FROM image_keyword WHERE image_id = i.id),
+                        (SELECT group_concat(t.value, ' ')
+                           FROM image_description d, json_each(d.tags) t
+                          WHERE d.image_id = i.id AND d.status = 'ok')),
+                    concat_ws(' ',
+                        m.iptc_caption,
+                        (SELECT group_concat(d.description, ' ')
+                           FROM image_description d
+                          WHERE d.image_id = i.id AND d.status = 'ok'))
                FROM images i LEFT JOIN image_metadata m ON m.image_id = i.id
               WHERE i.id = ?",
             params![image_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
-        .ok();
+        .optional()?;
     let Some((filename, prompt, keywords, caption)) = source else {
         return Ok(());
     };

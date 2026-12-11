@@ -21,6 +21,7 @@ pub const DESCRIBE_API_KEY: &str = "describe.api_key";
 pub const DESCRIBE_MODEL: &str = "describe.model";
 pub const DESCRIBE_EMBEDDING_MODEL: &str = "describe.embedding_model";
 pub const DESCRIBE_LANGUAGE: &str = "describe.language";
+pub const DESCRIBE_AUTO: &str = "describe.auto";
 
 pub const FILE_VERSION: u32 = 1;
 
@@ -125,6 +126,13 @@ pub fn schema(store_root: &Path, db_path: &Path) -> Schema {
                 },
                 crate::describe::default_language(),
             ),
+            pref(
+                DESCRIBE_AUTO,
+                "Describe new images automatically",
+                Kind::Bool,
+                false,
+            )
+            .help("On: the pass describes the library and each import, at launch and as images arrive."),
         ],
     }
 }
