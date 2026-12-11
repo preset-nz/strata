@@ -1,12 +1,14 @@
-//! Search by meaning: one vector per image, made from its description and
-//! tags by the user's embedding model, and nearest-neighbour lookup.
+//! Search by meaning: one vector per image and embedding model, made from its
+//! description and tags, and nearest-neighbour lookup.
 //!
-//! The vectors live in `sqlite-vec` `vec0` tables keyed by image id, one table
-//! per dimension count (`description_vec_<dims>`: a `vec0` column has a fixed
-//! width, and a new Search model can change it). `description_vec` is the
-//! side table that records, per image, the model that made the vector and its
-//! dimensions. A vector made by another model than the one set now is stale:
-//! search stays on words until `embed_pending` has made them again.
+//! The model is a row (`embedding_model`: name, server, width, kind), and each
+//! vector points at it (`description_vec.model_id`, a foreign key that
+//! cascades). Every model has its own `sqlite-vec` `vec0` table,
+//! `description_vec_m<id>`, because a `vec0` column has a fixed width. A new
+//! Search model therefore embeds beside the old one: search keeps using the
+//! model that serves it (`serving`) until the new one covers every described
+//! image, and only then are the other models dropped (`settle`). The `kind`
+//! column leaves room for models of another kind, such as a reranker.
 //!
 //! The nearest-neighbour query runs in SQL, joined with the library filters,
 //! so the cap applies to the filtered images (`nearest`).
@@ -41,6 +43,30 @@ pub const QUERY_BUDGET: Duration = Duration::from_secs(2);
 /// Query vectors kept for the session.
 const CACHE_SIZE: usize = 64;
 
+/// The `embedding_model.kind` of a model that turns texts into vectors.
+pub const KIND_EMBEDDING: &str = "embedding";
+
+/// A model as the user set it: its id on the server, and the server's base
+/// URL. An empty name means no model is set.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ModelRef {
+    pub name: String,
+    pub server: String,
+}
+
+impl ModelRef {
+    pub fn new(name: impl Into<String>, server: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            server: server.into(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.name.is_empty()
+    }
+}
+
 /// Whatever turns texts into vectors; the agent kit's client in the app, a
 /// script in tests.
 pub trait Embedder {
@@ -73,148 +99,340 @@ fn to_blob(vector: &[f32]) -> Vec<u8> {
     vector.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn table(dims: i64) -> String {
+/// The `vec0` table of a model's vectors.
+pub fn model_table(model_id: i64) -> String {
+    format!("description_vec_m{model_id}")
+}
+
+/// The table of migration 11, one per width. Only the migrations use it.
+fn width_table(dims: i64) -> String {
     format!("description_vec_{dims}")
 }
 
-fn table_exists(conn: &Connection, dims: i64) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?)",
-        params![table(dims)],
-        |r| r.get(0),
-    )?)
-}
-
-/// Creates the `vec0` table for vectors of `dims` numbers, if it isn't there.
-fn ensure_table(conn: &Connection, dims: i64) -> Result<()> {
+fn create_vec_table(conn: &Connection, table: &str, dims: i64) -> Result<()> {
     conn.execute_batch(&format!(
-        "CREATE VIRTUAL TABLE IF NOT EXISTS {} USING vec0(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING vec0(
              image_id TEXT PRIMARY KEY,
              embedding float[{dims}] distance_metric=cosine
-         )",
-        table(dims)
+         )"
     ))?;
     Ok(())
 }
 
-/// Forgets an image's vector and its record.
-pub fn remove(conn: &Connection, image_id: &str) -> Result<()> {
-    let dims: Option<i64> = conn
-        .query_row(
-            "SELECT dims FROM description_vec WHERE image_id = ?",
-            params![image_id],
+fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?)",
+        params![table],
+        |r| r.get(0),
+    )?)
+}
+
+/// The id of the row for `model`. A row that migration 12 made from a
+/// version-11 catalog has no server (the migration can't read the
+/// preferences); the first lookup with a server claims it.
+pub fn find_model(conn: &Connection, model: &ModelRef) -> Result<Option<i64>> {
+    let find = |server: &str| -> Result<Option<i64>> {
+        Ok(conn
+            .query_row(
+                "SELECT id FROM embedding_model WHERE kind = ? AND name = ? AND server = ?",
+                params![KIND_EMBEDDING, model.name, server],
+                |r| r.get(0),
+            )
+            .optional()?)
+    };
+    if let Some(id) = find(&model.server)? {
+        return Ok(Some(id));
+    }
+    if model.server.is_empty() {
+        return Ok(None);
+    }
+    let Some(id) = find("")? else {
+        return Ok(None);
+    };
+    conn.execute(
+        "UPDATE embedding_model SET server = ? WHERE id = ?",
+        params![model.server, id],
+    )?;
+    Ok(Some(id))
+}
+
+/// The row for `model`, made with its `vec0` table when it's new. The width
+/// is known only from a first vector, which is why the row waits for one. If
+/// the server now answers with another width under the same name, the
+/// vectors it made are no longer comparable: they are dropped and the model
+/// starts again at the new width.
+fn ensure_model(conn: &Connection, model: &ModelRef, dims: i64) -> Result<i64> {
+    if let Some(id) = find_model(conn, model)? {
+        let have: i64 = conn.query_row(
+            "SELECT dims FROM embedding_model WHERE id = ?",
+            params![id],
             |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(dims) = dims {
-        if table_exists(conn, dims)? {
+        )?;
+        let table = model_table(id);
+        if have != dims {
+            conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
             conn.execute(
-                &format!("DELETE FROM {} WHERE image_id = ?", table(dims)),
+                "DELETE FROM description_vec WHERE model_id = ?",
+                params![id],
+            )?;
+            conn.execute(
+                "UPDATE embedding_model SET dims = ? WHERE id = ?",
+                params![dims, id],
+            )?;
+        }
+        create_vec_table(conn, &table, dims)?;
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO embedding_model (kind, name, server, dims, created_at) VALUES (?, ?, ?, ?, ?)",
+        params![KIND_EMBEDDING, model.name, model.server, dims, Utc::now()],
+    )?;
+    let id = conn.last_insert_rowid();
+    create_vec_table(conn, &model_table(id), dims)?;
+    Ok(id)
+}
+
+/// Deletes a model: its `vec0` table, then its row, which takes its
+/// `description_vec` rows with it (`ON DELETE CASCADE`).
+pub fn drop_model(conn: &Connection, model_id: i64) -> Result<()> {
+    conn.execute_batch(&format!("DROP TABLE IF EXISTS {}", model_table(model_id)))?;
+    conn.execute(
+        "DELETE FROM embedding_model WHERE id = ?",
+        params![model_id],
+    )?;
+    Ok(())
+}
+
+/// Forgets an image's vectors, from every model.
+pub fn remove(conn: &Connection, image_id: &str) -> Result<()> {
+    let models: Vec<i64> = conn
+        .prepare("SELECT model_id FROM description_vec WHERE image_id = ?")?
+        .query_map(params![image_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in models {
+        let table = model_table(id);
+        if table_exists(conn, &table)? {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE image_id = ?"),
                 params![image_id],
             )?;
         }
-        conn.execute(
-            "DELETE FROM description_vec WHERE image_id = ?",
-            params![image_id],
-        )?;
     }
+    conn.execute(
+        "DELETE FROM description_vec WHERE image_id = ?",
+        params![image_id],
+    )?;
     Ok(())
 }
 
-/// Migration 11: copies the BLOB vectors of migration 9 into `vec0` tables
-/// and drops the old table. A vector whose length doesn't match its recorded
-/// dimensions is dropped with its record, so the image is embedded again.
-pub fn move_blobs(conn: &Connection) -> Result<()> {
-    conn.execute(
-        "DELETE FROM description_vec WHERE image_id IN
-             (SELECT image_id FROM description_vec_blob WHERE length(embedding) <> dims * 4)",
-        [],
-    )?;
-    let all: Vec<i64> = conn
-        .prepare("SELECT DISTINCT dims FROM description_vec")?
-        .query_map([], |r| r.get(0))?
+/// Migration 12: gives each (model, width) of version 11 a row, moves its
+/// vectors into the model's own `vec0` table and drops the per-width tables.
+/// The server is empty (`find_model` claims it later). A model name seen at
+/// two widths keeps the width with more vectors; the rest are embedded again.
+pub fn move_to_models(conn: &Connection) -> Result<()> {
+    let groups: Vec<(String, i64)> = conn
+        .prepare(
+            "SELECT model, dims FROM description_vec_v11
+              GROUP BY model, dims ORDER BY model, COUNT(*) DESC, dims",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for dims in all {
-        ensure_table(conn, dims)?;
+    let mut seen = std::collections::HashSet::new();
+    for (name, dims) in groups {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        conn.execute(
+            "INSERT INTO embedding_model (kind, name, server, dims, created_at) VALUES (?, ?, '', ?, ?)",
+            params![KIND_EMBEDDING, name, dims, Utc::now()],
+        )?;
+        let id = conn.last_insert_rowid();
+        let table = model_table(id);
+        create_vec_table(conn, &table, dims)?;
+        if table_exists(conn, &width_table(dims))? {
+            conn.execute(
+                &format!(
+                    "INSERT INTO {table} (image_id, embedding)
+                     SELECT v.image_id, v.embedding FROM {} v
+                       JOIN description_vec_v11 o ON o.image_id = v.image_id
+                      WHERE o.model = ? AND o.dims = ?",
+                    width_table(dims)
+                ),
+                params![name, dims],
+            )?;
+        }
         conn.execute(
             &format!(
-                "INSERT INTO {} (image_id, embedding)
-                 SELECT b.image_id, b.embedding FROM description_vec_blob b
-                   JOIN description_vec d ON d.image_id = b.image_id
-                  WHERE d.dims = ?",
-                table(dims)
+                "INSERT INTO description_vec (image_id, model_id, embedded_at)
+                 SELECT image_id, ?, embedded_at FROM description_vec_v11
+                  WHERE model = ? AND dims = ? AND image_id IN (SELECT image_id FROM {table})"
             ),
-            params![dims],
+            params![id, name, dims],
         )?;
     }
-    conn.execute_batch("DROP TABLE description_vec_blob")?;
+    let old: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'description_vec_[0-9]*'",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for name in old {
+        if name["description_vec_".len()..]
+            .chars()
+            .all(|c| c.is_ascii_digit())
+        {
+            conn.execute_batch(&format!("DROP TABLE {name}"))?;
+        }
+    }
+    conn.execute_batch("DROP TABLE description_vec_v11")?;
     Ok(())
 }
 
-fn store(conn: &Connection, image_id: &str, model: &str, vector: &[f32]) -> Result<()> {
-    let dims = vector.len() as i64;
-    remove(conn, image_id)?;
-    ensure_table(conn, dims)?;
+/// Keeps `vector` as `model`'s vector for the image, replacing an earlier one.
+fn store(conn: &Connection, image_id: &str, model: &ModelRef, vector: &[f32]) -> Result<i64> {
+    let id = ensure_model(conn, model, vector.len() as i64)?;
+    conn.execute(
+        &format!("DELETE FROM {} WHERE image_id = ?", model_table(id)),
+        params![image_id],
+    )?;
     conn.execute(
         &format!(
             "INSERT INTO {} (image_id, embedding) VALUES (?, ?)",
-            table(dims)
+            model_table(id)
         ),
         params![image_id, to_blob(vector)],
     )?;
     conn.execute(
-        "INSERT INTO description_vec (image_id, model, dims, embedded_at) VALUES (?, ?, ?, ?)",
-        params![image_id, model, dims, Utc::now()],
+        "INSERT OR REPLACE INTO description_vec (image_id, model_id, embedded_at) VALUES (?, ?, ?)",
+        params![image_id, id, Utc::now()],
     )?;
-    Ok(())
+    Ok(id)
 }
 
-/// Embeds one image's text and keeps the vector, replacing any earlier one.
-/// The embedding runs with no lock held. An image with no description loses
-/// its vector.
-pub fn embed_image(db: &Db, embedder: &dyn Embedder, model: &str, image_id: &str) -> Result<()> {
+/// Embeds one image's text and keeps the vector, replacing any earlier one
+/// from the same model. The embedding runs with no lock held. An image with
+/// no description loses its vectors.
+pub fn embed_image(
+    db: &Db,
+    embedder: &dyn Embedder,
+    model: &ModelRef,
+    image_id: &str,
+) -> Result<()> {
     let text = embedding_text(&db.0.lock().unwrap(), image_id)?;
     let Some(text) = text else {
         return remove(&db.0.lock().unwrap(), image_id);
     };
     let vectors = embedder
-        .embed(model, &[&text])
+        .embed(&model.name, &[&text])
         .map_err(anyhow::Error::msg)?;
     let Some(vector) = vectors.first() else {
         anyhow::bail!("the server returned no vector");
     };
-    store(&db.0.lock().unwrap(), image_id, model, vector)
+    let conn = db.0.lock().unwrap();
+    store(&conn, image_id, model, vector)?;
+    settle(&conn, model)?;
+    Ok(())
 }
 
-/// The described images with no vector from `model`: missing, or made by
-/// another model.
-pub fn pending(conn: &Connection, model: &str) -> Result<Vec<String>> {
+/// The described images with no vector from `model`.
+pub fn pending(conn: &Connection, model: &ModelRef) -> Result<Vec<String>> {
+    let id = find_model(conn, model)?.unwrap_or(-1);
+    // An image whose description and tags are both empty has nothing to
+    // embed, so it never counts as waiting (`embedding_text`).
     let mut stmt = conn.prepare(
         "SELECT DISTINCT d.image_id FROM image_description d
           WHERE d.status = 'ok'
+            AND (trim(COALESCE(d.description, '')) <> ''
+                 OR json_array_length(COALESCE(d.tags, '[]')) > 0)
             AND NOT EXISTS (SELECT 1 FROM description_vec v
-                             WHERE v.image_id = d.image_id AND v.model = ?)
+                             WHERE v.image_id = d.image_id AND v.model_id = ?)
           ORDER BY d.image_id",
     )?;
     let ids = stmt
-        .query_map(params![model], |r| r.get(0))?
+        .query_map(params![id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(ids)
 }
 
-/// Whether some vectors were made by another model than `model`. Search
-/// then stays on words until they are made again.
-pub fn stale(conn: &Connection, model: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM description_vec WHERE model <> ?)",
-        params![model],
-        |r| r.get(0),
-    )?)
+/// The model whose vectors answer a search.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Serving {
+    pub id: i64,
+    pub name: String,
+    pub server: String,
+    pub dims: i64,
 }
 
-/// Makes every missing or stale vector, in batches. Stops at the first
-/// server error and says how many it made; the rest wait for the next call.
-pub fn embed_pending(db: &Db, embedder: &dyn Embedder, model: &str) -> Result<usize, String> {
+impl Serving {
+    fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            server: r.get(2)?,
+            dims: r.get(3)?,
+        })
+    }
+}
+
+/// Which model search uses while `wanted` is the Search model. Once `wanted`
+/// covers every described image, it is `wanted`. Until then, the model that
+/// has the most vectors besides it, so changing the Search model never
+/// switches search off. With no other model, a `wanted` that is still being
+/// filled serves with what it has. `None` when nothing is embedded.
+pub fn serving(conn: &Connection, wanted: &ModelRef) -> Result<Option<Serving>> {
+    let wanted_id = find_model(conn, wanted)?;
+    let row = |id: i64| -> Result<Serving> {
+        Ok(conn.query_row(
+            "SELECT id, name, server, dims FROM embedding_model WHERE id = ?",
+            params![id],
+            Serving::from_row,
+        )?)
+    };
+    if let Some(id) = wanted_id {
+        if pending(conn, wanted)?.is_empty() {
+            return Ok(Some(row(id)?));
+        }
+    }
+    let other = conn
+        .query_row(
+            "SELECT m.id, m.name, m.server, m.dims FROM embedding_model m
+               JOIN description_vec v ON v.model_id = m.id
+              WHERE m.kind = ? AND m.id IS NOT ?
+              GROUP BY m.id ORDER BY COUNT(*) DESC, m.id LIMIT 1",
+            params![KIND_EMBEDDING, wanted_id],
+            Serving::from_row,
+        )
+        .optional()?;
+    match (other, wanted_id) {
+        (Some(o), _) => Ok(Some(o)),
+        (None, Some(id)) => Ok(Some(row(id)?)),
+        (None, None) => Ok(None),
+    }
+}
+
+/// The switch: when `model` covers every described image, the other
+/// embedding models go (their tables, rows and vectors). Returns how many.
+pub fn settle(conn: &Connection, model: &ModelRef) -> Result<usize> {
+    let Some(id) = find_model(conn, model)? else {
+        return Ok(0);
+    };
+    if !pending(conn, model)?.is_empty() {
+        return Ok(0);
+    }
+    let others: Vec<i64> = conn
+        .prepare("SELECT id FROM embedding_model WHERE kind = ? AND id <> ?")?
+        .query_map(params![KIND_EMBEDDING, id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for other in &others {
+        drop_model(conn, *other)?;
+    }
+    Ok(others.len())
+}
+
+/// Makes every missing vector, in batches, then settles the switch. Stops at
+/// the first server error and says how many it made; the rest wait for the
+/// next call.
+pub fn embed_pending(db: &Db, embedder: &dyn Embedder, model: &ModelRef) -> Result<usize, String> {
     let ids = pending(&db.0.lock().unwrap(), model).map_err(|e| e.to_string())?;
     let mut made = 0;
     for batch in ids.chunks(BATCH) {
@@ -225,7 +443,7 @@ pub fn embed_pending(db: &Db, embedder: &dyn Embedder, model: &str) -> Result<us
             }
         }
         let inputs: Vec<&str> = texts.iter().map(|(_, t)| t.as_str()).collect();
-        let vectors = embedder.embed(model, &inputs)?;
+        let vectors = embedder.embed(&model.name, &inputs)?;
         if vectors.len() != texts.len() {
             return Err("the server returned the wrong number of vectors".into());
         }
@@ -235,6 +453,7 @@ pub fn embed_pending(db: &Db, embedder: &dyn Embedder, model: &str) -> Result<us
             made += 1;
         }
     }
+    settle(&db.0.lock().unwrap(), model).map_err(|e| e.to_string())?;
     Ok(made)
 }
 
@@ -255,24 +474,30 @@ impl Filters<'_> {
     };
 }
 
-/// The images whose vector from `model` is nearest `query` and at least
-/// `floor` similar (cosine), that also pass `filters`, nearest first, at most
-/// `cap`. The filters apply before the cap, so a narrowed library still gets
-/// its fifty nearest.
+/// The images whose vector from the model `model_id` is nearest `query` and
+/// at least `floor` similar (cosine), that also pass `filters`, nearest first,
+/// at most `cap`. The filters apply before the cap, so a narrowed library
+/// still gets its fifty nearest.
 ///
 /// `vec0`'s own k-nearest query is limited to 4096 neighbours and filters
 /// after picking them, so this scans the `vec0` table with
 /// `vec_distance_cosine` instead and lets SQLite filter, sort and limit.
 pub fn nearest(
     conn: &Connection,
-    model: &str,
+    model_id: i64,
     query: &[f32],
     floor: f32,
     cap: usize,
     filters: Filters,
 ) -> Result<Vec<(String, f32)>> {
-    let dims = query.len() as i64;
-    if dims == 0 || !table_exists(conn, dims)? {
+    let dims: Option<i64> = conn
+        .query_row(
+            "SELECT dims FROM embedding_model WHERE id = ?",
+            params![model_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if query.is_empty() || dims != Some(query.len() as i64) {
         return Ok(Vec::new());
     }
     let joiner = if filters.where_sql.is_empty() {
@@ -283,13 +508,13 @@ pub fn nearest(
     let sql = format!(
         "SELECT i.id, vec_distance_cosine(v.embedding, ?) AS dist
            FROM images i
-           JOIN description_vec d ON d.image_id = i.id AND d.model = ? AND d.dims = {dims}
+           JOIN description_vec d ON d.image_id = i.id AND d.model_id = ?
            JOIN {} v ON v.image_id = i.id{}{joiner} dist <= ?
           ORDER BY dist, i.id LIMIT ?",
-        table(dims),
+        model_table(model_id),
         filters.where_sql,
     );
-    let mut bound: Vec<Value> = vec![Value::Blob(to_blob(query)), Value::Text(model.to_string())];
+    let mut bound: Vec<Value> = vec![Value::Blob(to_blob(query)), Value::Integer(model_id)];
     bound.extend(filters.bound.iter().cloned());
     bound.push(Value::Real(f64::from(1.0 - floor)));
     bound.push(Value::Integer(cap as i64));
@@ -302,25 +527,25 @@ pub fn nearest(
     Ok(hits)
 }
 
-/// The query vectors of this session, by model and typed text.
+/// The query vectors of this session, by model id and typed text.
 #[derive(Default)]
-pub struct QueryCache(Mutex<HashMap<(String, String), Vec<f32>>>);
+pub struct QueryCache(Mutex<HashMap<(i64, String), Vec<f32>>>);
 
 impl QueryCache {
-    fn get(&self, model: &str, text: &str) -> Option<Vec<f32>> {
+    fn get(&self, model_id: i64, text: &str) -> Option<Vec<f32>> {
         self.0
             .lock()
             .unwrap()
-            .get(&(model.to_string(), text.to_string()))
+            .get(&(model_id, text.to_string()))
             .cloned()
     }
 
-    fn put(&self, model: &str, text: &str, vector: Vec<f32>) {
+    fn put(&self, model_id: i64, text: &str, vector: Vec<f32>) {
         let mut map = self.0.lock().unwrap();
         if map.len() >= CACHE_SIZE {
             map.clear();
         }
-        map.insert((model.to_string(), text.to_string()), vector);
+        map.insert((model_id, text.to_string()), vector);
     }
 }
 
@@ -331,11 +556,12 @@ impl QueryCache {
 pub fn query_vector(
     cache: &Arc<QueryCache>,
     embedder: Arc<dyn Embedder + Send + Sync>,
+    model_id: i64,
     model: &str,
     text: &str,
     budget: Duration,
 ) -> Option<Vec<f32>> {
-    if let Some(v) = cache.get(model, text) {
+    if let Some(v) = cache.get(model_id, text) {
         return Some(v);
     }
     let (tx, rx) = mpsc::channel();
@@ -346,7 +572,7 @@ pub fn query_vector(
             .ok()
             .and_then(|mut v| (!v.is_empty()).then(|| v.remove(0)));
         if let Some(v) = &vector {
-            cache.put(&model, &text, v.clone());
+            cache.put(model_id, &text, v.clone());
         }
         let _ = tx.send(vector);
     });

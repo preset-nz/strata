@@ -109,9 +109,14 @@ describe("the questions", () => {
   })
   it("names the Search model and the count", () => {
     expect(embedText(8412, "qwen3-embedding")).toBe(
-      "Embed 8,412 descriptions with qwen3-embedding? Until then, search finds words only."
+      "Embed 8,412 descriptions with qwen3-embedding? Until then, search by meaning finds only what is already embedded."
     )
     expect(embedText(1, "m")).toContain("1 description ")
+  })
+  it("says which model search keeps using meanwhile", () => {
+    expect(embedText(40, "new", "old")).toBe(
+      "Embed 40 descriptions with new? Until then, search keeps using old."
+    )
   })
   it("counts the described images", () => {
     expect(againText(12)).toBe(

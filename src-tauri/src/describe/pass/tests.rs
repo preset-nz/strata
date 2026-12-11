@@ -95,7 +95,7 @@ fn fixture(n: usize) -> Fixture {
             store,
             control: Arc::new(Control::default()),
             heavy: HeavyJob::default(),
-            embedding_model: Arc::new(String::new),
+            embedding_model: Arc::new(vector::ModelRef::default),
             translate: Arc::new(Translate::default),
             timing: Timing {
                 retry: Duration::from_millis(100),
@@ -656,7 +656,8 @@ fn embeddings(line: &str) -> (u16, String) {
 #[test]
 fn a_description_is_embedded_right_after_it_is_stored() {
     let mut f = fixture(1);
-    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model =
+        Arc::new(|| vector::ModelRef::new("qwen3-embedding", "http://server/v1"));
     let (base, seen) = serve(
         bind(),
         Arc::new(|line| {
@@ -671,7 +672,8 @@ fn a_description_is_embedded_right_after_it_is_stored() {
     let conn = f.pass.db.0.lock().unwrap();
     let (model, dims): (String, i64) = conn
         .query_row(
-            "SELECT model, dims FROM description_vec WHERE image_id = ?",
+            "SELECT m.name, m.dims FROM description_vec v
+               JOIN embedding_model m ON m.id = v.model_id WHERE v.image_id = ?",
             params![id(0)],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -684,7 +686,8 @@ fn a_description_is_embedded_right_after_it_is_stored() {
 #[test]
 fn a_server_that_cannot_embed_never_fails_the_description() {
     let mut f = fixture(1);
-    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model =
+        Arc::new(|| vector::ModelRef::new("qwen3-embedding", "http://server/v1"));
     let (base, _) = serve(
         bind(),
         Arc::new(|line| {
@@ -771,7 +774,8 @@ fn row_in(db: &Db, image: &str, language: &str) -> Option<LanguageRow> {
 fn with_deutsch_an_image_gets_both_rows_in_three_calls_and_is_found_in_both() {
     let mut f = fixture(1);
     german_on(&mut f, None);
-    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model =
+        Arc::new(|| vector::ModelRef::new("qwen3-embedding", "http://server/v1"));
     let (base, seen) = serve(bind(), Arc::new(german_server));
     let last = wait(&start(&f, &base), |p| p.state == State::Idle);
     assert_eq!(

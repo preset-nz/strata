@@ -227,7 +227,7 @@ impl Default for Timing {
 
 /// Everything a pass runs on.
 /// The Search model as saved now, read when an image is embedded.
-pub type ModelNow = Arc<dyn Fn() -> String + Send + Sync>;
+pub type ModelNow = Arc<dyn Fn() -> vector::ModelRef + Send + Sync>;
 
 /// Whether the pass also writes German, read as it is now so a language
 /// picked while the pass runs applies from the next image.

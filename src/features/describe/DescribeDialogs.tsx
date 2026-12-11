@@ -12,7 +12,7 @@ import { againText, embedText, firstRunText, languageText } from "./format"
 import { AUTO, EMBEDDING_MODEL, LANGUAGE, MODEL } from "./prefs"
 
 type FirstRun = { pending: number; seconds?: number }
-type EmbedStatus = { model: string; pending: number }
+type EmbedStatus = { model: string; pending: number; keeps: string | null }
 type Again = { ids: string[]; described: number }
 type LanguageInfo = { missing: number; seconds?: number }
 
@@ -68,7 +68,8 @@ export function useDescribeFlow(selectedImages: string[]) {
   }, [model, loaded])
 
   // The re-embed question: the Search model changed while descriptions wait
-  // for a vector from it. Until answered, search finds words only.
+  // for a vector from it. Until answered, search keeps using the old model's
+  // vectors, and switches once the new one has embedded every description.
   const searchModel = usePreference<string>(EMBEDDING_MODEL, "").trim()
   const [embed, setEmbed] = useState<EmbedStatus | null>(null)
   const lastSearchModel = useRef<string | null>(null)
@@ -148,7 +149,7 @@ export function useDescribeFlow(selectedImages: string[]) {
           )
         }}
       >
-        {embed ? embedText(embed.pending, embed.model) : null}
+        {embed ? embedText(embed.pending, embed.model, embed.keeps) : null}
       </ConfirmDialog>
       <ConfirmDialog
         open={firstRun !== null}

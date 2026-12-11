@@ -121,10 +121,21 @@ export function againText(described: number): string {
     : `${count(described)} of these are already described. Describe them again?`
 }
 
-/** The re-embed question's text, after the Search model changed. */
-export function embedText(pending: number, model: string): string {
+/**
+ * The re-embed question's text, after the Search model changed. `keeps` is
+ * the model whose vectors search uses until the new one has embedded every
+ * description; without one, search knows only what is embedded so far.
+ */
+export function embedText(
+  pending: number,
+  model: string,
+  keeps?: string | null
+): string {
   const n = `${count(pending)} ${pending === 1 ? "description" : "descriptions"}`
-  return `Embed ${n} with ${model}? Until then, search finds words only.`
+  const until = keeps
+    ? `Until then, search keeps using ${keeps}.`
+    : "Until then, search by meaning finds only what is already embedded."
+  return `Embed ${n} with ${model}? ${until}`
 }
 
 /**
