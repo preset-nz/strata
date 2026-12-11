@@ -815,7 +815,7 @@ fn with_deutsch_an_image_gets_both_rows_in_three_calls_and_is_found_in_both() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(version, "description-de-v1");
+    assert_eq!(version, STAGE_VERSION_DE);
 
     // Both languages are searchable: German and English words, tags and text.
     assert_eq!(found(&f.pass.db, "fishing"), 1);

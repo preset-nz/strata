@@ -478,3 +478,12 @@ fn prefs_base(prefs: &Preferences) -> String {
         .get_text(crate::preferences::DESCRIBE_BASE_URL)
         .unwrap_or_default()
 }
+
+#[test]
+fn qwen3_searches_carry_the_instruction_and_its_own_cutoff() {
+    let qwen = query_style("qwen3-embedding-0.6b-4bit-dwq");
+    assert!(qwen.prefix.starts_with("Instruct: ") && qwen.prefix.ends_with("\nQuery: "));
+    assert_eq!(qwen.floor, 0.4);
+    let other = query_style("nomic-embed-text-v1.5");
+    assert_eq!((other.prefix, other.floor), ("", MEANING_FLOOR));
+}
