@@ -87,6 +87,11 @@ import { isTypingTarget } from "./lib/keyboard"
 import { ORIENTATIONS, type Orientation } from "./lib/orientation"
 import { isOverlayOpen } from "./lib/overlay"
 import { VGA16_BUCKETS, type Vga16Bucket } from "./lib/vga16"
+import {
+  quickLookTarget,
+  toggleQuickLook,
+  useQuickview,
+} from "./stores/quickview"
 import { useSearchRequest } from "./stores/search-request"
 import { selectedImageIds, useSelection } from "./stores/selection"
 
@@ -552,6 +557,13 @@ function AppShell() {
     selectedImages.some((id) => s.marks[id]?.label)
   )
   const canMark = selectedImages.length > 0 && !textFocus
+  // View > Quick Look on bare Space: off while typing, so Space types.
+  const quickviewOpen = useQuickview((s) => s.openId !== null)
+  const anchor = useSelection((s) => s.anchor)
+  const canQuickLook =
+    panel === "library" &&
+    !textFocus &&
+    (quickviewOpen || quickLookTarget(selection, anchor) !== null)
   useDescribeFeed()
   const describeProgress = useDescribe((s) => s.progress)
   const describeFlow = useDescribeFlow(selectedImages)
@@ -611,6 +623,10 @@ function AppShell() {
         },
       },
       "edit.save_search": { run: startNaming },
+      "view.quick_look": {
+        enabled: canQuickLook,
+        run: () => toggleQuickLook(selection, anchor),
+      },
       "view.palette_markers": {
         pressed: markers.on,
         run: paletteMarkers.toggle,
@@ -625,6 +641,9 @@ function AppShell() {
       anyLabel,
       refreshCounts,
       textFocus,
+      canQuickLook,
+      selection,
+      anchor,
       coll,
       selectedCollectionId,
       proj.startCreating,

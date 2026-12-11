@@ -11,11 +11,11 @@ sha256 = "2e7852791539caca7f34423202adca1bad4828fd07a4eea8e0690829cba04fc3"
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "a53eba7be7f90732e59c0e32fff8fffac7d547123a3fd7ee487c2cc1e02a1146"
+sha256 = "3405e6af6be43ba9ea92f280f02298cf08eac78c5b2c7a7ad4f3b8fb3b2a0c6d"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "ad61d14829ae63abaeb58197dbcdb7dba9597b7ec4ff882fd9ccb2bd52fc55ae"
+sha256 = "70d5984d91f91b84c233d79989a616379585e1299c61469fcbf5785874d0633c"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1860,14 +1860,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "objc2-core-text"
-version = "0.3.2"
-source = "registry"
-declared = "Zlib OR Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "objc2-core-video"
 version = "0.3.2"
 source = "registry"
 declared = "Zlib OR Apache-2.0 OR MIT"

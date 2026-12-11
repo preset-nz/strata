@@ -13,6 +13,9 @@ use crate::history::Curation;
 pub const SETTINGS_GOTO: &str = "settings://goto";
 
 /// Image ▸ Describe, and the pause toggle beside it. `App.tsx` binds both.
+/// View ▸ Quick Look: opens or closes Quickview on the current image.
+pub const QUICK_LOOK: &str = "view.quick_look";
+
 pub const DESCRIBE: &str = "image.describe";
 pub const DESCRIBE_PAUSE: &str = "image.describe_pause";
 
@@ -67,6 +70,13 @@ fn commands() -> Vec<Command> {
             .menu(MenuName::View)
             .section(0)
             .unchecked(),
+        // Bare Space, like Finder's Quick Look. The webview disables it while
+        // a text field has focus (as it does F and 0-7), so Space types there.
+        Command::item(QUICK_LOOK, "Quick Look")
+            .accelerator("Space")
+            .menu(MenuName::View)
+            .section(0)
+            .disabled(),
     ]
     .into_iter()
     .chain(image_commands())
