@@ -290,6 +290,21 @@ pub fn failed_ids(conn: &Connection) -> Result<Vec<String>> {
     Ok(ids)
 }
 
+/// How many of `ids` already have a current description: the ones a re-run
+/// would overwrite (edited fields aside). Failed and out-of-date rows don't
+/// count, since `asked_for` takes those without `again`.
+pub fn described_count(conn: &Connection, ids: &[String]) -> Result<usize> {
+    let mut stmt = conn.prepare(
+        "SELECT COUNT(*) FROM image_description
+          WHERE image_id = ? AND language = ? AND status = 'ok' AND stage_version = ?",
+    )?;
+    let mut n = 0;
+    for id in ids {
+        n += stmt.query_row(params![id, LANGUAGE, STAGE_VERSION], |r| r.get::<_, i64>(0))? as usize;
+    }
+    Ok(n)
+}
+
 /// Every image the library pass would take, described or not, for
 /// describing them all again.
 pub fn eligible_ids(conn: &Connection) -> Result<Vec<String>> {

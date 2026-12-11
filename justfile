@@ -33,6 +33,7 @@ check:
     ./node_modules/.bin/tsc -b --noEmit
     ./node_modules/.bin/biome check .
     ./node_modules/.bin/vite build --logLevel warn
+    ./node_modules/.bin/vitest run
     cd src-tauri && cargo fmt --check
     cd src-tauri && cargo clippy --all-targets -- -D warnings
     cd src-tauri && cargo test

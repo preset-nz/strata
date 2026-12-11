@@ -99,6 +99,37 @@ pub fn auto(prefs: &Preferences) -> bool {
     prefs.get_bool(DESCRIBE_AUTO).unwrap_or(false)
 }
 
+/// What the first-run question needs to say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FirstRun {
+    /// Library images waiting for a description.
+    pub pending: usize,
+    /// `pending` times the configured model's kept median, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+}
+
+/// The first-run question, or `None` when `describe.auto` is already on, no
+/// model is set, or nothing is pending.
+pub fn first_run(
+    prefs: &Preferences,
+    conn: &rusqlite::Connection,
+) -> anyhow::Result<Option<FirstRun>> {
+    if auto(prefs) {
+        return Ok(None);
+    }
+    let Some(s) = settings(prefs) else {
+        return Ok(None);
+    };
+    let pending = pass::pending(conn)?.len();
+    if pending == 0 {
+        return Ok(None);
+    }
+    let seconds =
+        pass::kept_rate(conn, &s.client.model)?.map(|ms| (ms * pending as u64).div_ceil(1000));
+    Ok(Some(FirstRun { pending, seconds }))
+}
+
 /// The describing pass's state, managed by Tauri. One pass at a time.
 pub struct DescribeState {
     pass: Arc<Pass>,

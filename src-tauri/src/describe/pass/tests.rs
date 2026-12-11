@@ -568,3 +568,67 @@ fn an_image_both_asked_for_and_pending_counts_once() {
         events.lock().unwrap()
     );
 }
+
+fn prefs_in(dir: &std::path::Path) -> preset_preferences::Preferences {
+    preset_preferences::Preferences::open(
+        crate::preferences::schema(
+            std::path::Path::new("/tmp/store"),
+            std::path::Path::new("/tmp/catalog.sqlite"),
+        ),
+        dir.join("preferences.toml"),
+    )
+}
+
+#[test]
+fn the_first_run_question_is_asked_only_when_it_can_be_answered() {
+    use crate::preferences::{DESCRIBE_AUTO, DESCRIBE_MODEL};
+    let f = fixture(3);
+    let prefs = prefs_in(&f.dir);
+    let ask = || crate::describe::first_run(&prefs, &f.pass.db.0.lock().unwrap()).unwrap();
+    // No model set.
+    assert_eq!(ask(), None);
+    prefs.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+    // No kept rate: a count, no hours.
+    assert_eq!(
+        ask(),
+        Some(crate::describe::FirstRun {
+            pending: 3,
+            seconds: None
+        })
+    );
+    // A kept rate of 2 s an image: 3 images, 6 s.
+    keep_rate(&f.pass.db.0.lock().unwrap(), "qwen3-vl-8b", 2000, 10).unwrap();
+    assert_eq!(ask().unwrap().seconds, Some(6));
+    // A rate kept for another model doesn't count.
+    prefs.set(DESCRIBE_MODEL, "other").unwrap();
+    assert_eq!(ask().unwrap().seconds, None);
+    // Auto already on.
+    prefs.set(DESCRIBE_AUTO, true).unwrap();
+    assert_eq!(ask(), None);
+    // Nothing pending.
+    prefs.set(DESCRIBE_AUTO, false).unwrap();
+    {
+        let conn = f.pass.db.0.lock().unwrap();
+        for i in 0..3 {
+            write_described(&conn, &id(i), "m", &described("x")).unwrap();
+        }
+    }
+    assert_eq!(ask(), None);
+}
+
+#[test]
+fn only_current_descriptions_count_as_described() {
+    let f = fixture(4);
+    let conn = f.pass.db.0.lock().unwrap();
+    write_described(&conn, &id(0), "m", &described("a")).unwrap();
+    write_failed(&conn, &id(1), "m", UNREADABLE).unwrap();
+    write_described(&conn, &id(2), "m", &described("b")).unwrap();
+    conn.execute(
+        "UPDATE image_description SET stage_version = 'description-v0' WHERE image_id = ?",
+        params![id(2)],
+    )
+    .unwrap();
+    let ids: Vec<String> = (0..4).map(id).collect();
+    assert_eq!(described_count(&conn, &ids).unwrap(), 1);
+    assert_eq!(described_count(&conn, &[]).unwrap(), 0);
+}

@@ -45,6 +45,14 @@ import {
   setFavourite,
   useMarks,
 } from "./features/curation/marks"
+import { DescribeCell } from "./features/describe/DescribeCell"
+import { useDescribeFlow } from "./features/describe/DescribeDialogs"
+import { canPause } from "./features/describe/format"
+import {
+  togglePause,
+  useDescribe,
+  useDescribeFeed,
+} from "./features/describe/use-describe"
 import {
   type PrescanSummary,
   prescan,
@@ -526,6 +534,10 @@ function AppShell() {
     selectedImages.some((id) => s.marks[id]?.label)
   )
   const canMark = selectedImages.length > 0 && !textFocus
+  useDescribeFeed()
+  const describeProgress = useDescribe((s) => s.progress)
+  const describeFlow = useDescribeFlow(selectedImages)
+  const runDescribe = describeFlow.run
   const bindings = useMemo<Record<string, Binding>>(
     () => ({
       "image.favourite": {
@@ -534,6 +546,16 @@ function AppShell() {
         run: () => {
           void setFavourite(selectedImages, !allFavourite).then(refreshCounts)
         },
+      },
+      "image.describe": {
+        enabled: canMark,
+        run: () => void runDescribe(),
+      },
+      // A check toggle, checked while paused: a native item can't retitle.
+      "image.describe_pause": {
+        enabled: canPause(describeProgress.state),
+        pressed: describeProgress.state === "paused",
+        run: () => void togglePause(describeProgress),
       },
       "file.new_project": { run: proj.startCreating },
       "image.new_collection": {
@@ -588,6 +610,8 @@ function AppShell() {
       coll,
       selectedCollectionId,
       proj.startCreating,
+      runDescribe,
+      describeProgress,
     ]
   )
   useCommands(bindings)
@@ -962,7 +986,10 @@ function AppShell() {
           <PropertiesPane />
         </SidePanel>
       </div>
-      <LibraryStatusBar cardSize={cardSize} onCardSizeChange={setCardSize} />
+      <LibraryStatusBar cardSize={cardSize} onCardSizeChange={setCardSize}>
+        <DescribeCell />
+      </LibraryStatusBar>
+      {describeFlow.dialogs}
     </div>
   )
 }

@@ -12,6 +12,10 @@ use crate::history::Curation;
 /// Event telling the Settings window to scroll a section into view.
 pub const SETTINGS_GOTO: &str = "settings://goto";
 
+/// Image ▸ Describe, and the pause toggle beside it. `App.tsx` binds both.
+pub const DESCRIBE: &str = "image.describe";
+pub const DESCRIBE_PAUSE: &str = "image.describe_pause";
+
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 
 /// Show the Settings window, creating it the first time. Same frontend, told
@@ -113,6 +117,22 @@ fn image_commands() -> Vec<Command> {
             .category("clear")
             .disabled(),
     );
+    // Describe: no accelerators, an overnight job doesn't need one. Pause is
+    // a check toggle (checked while paused) because a native item can't
+    // swap its title to Resume.
+    commands.push(
+        Command::item(DESCRIBE, "Describe")
+            .domain("Image")
+            .section(3)
+            .disabled(),
+    );
+    commands.push(
+        Command::toggle(DESCRIBE_PAUSE, "Pause Describing")
+            .domain("Image")
+            .section(3)
+            .unchecked()
+            .disabled(),
+    );
     commands
 }
 
@@ -140,5 +160,20 @@ mod tests {
         assert!(config.file.document_slots_on().is_empty());
         assert!(!config.file.close);
         assert!(config.app.settings);
+    }
+
+    #[test]
+    fn describe_is_in_the_image_menu_with_a_pause_toggle_and_no_accelerator() {
+        let all = commands();
+        let ids: Vec<String> = all.iter().map(|c| format!("{c:?}")).collect();
+        for id in [DESCRIBE, DESCRIBE_PAUSE] {
+            let one: Vec<_> = ids
+                .iter()
+                .filter(|d| d.contains(&format!("\"{id}\"")))
+                .collect();
+            assert_eq!(one.len(), 1, "{id}");
+            assert!(!one[0].contains("accelerator: Some"), "{id}: {}", one[0]);
+        }
+        assert!(!ids.iter().any(|d| d.contains("describe_resume")));
     }
 }

@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "be38577c31732c026fac375ae8180162d3d5984f065820f7a5a5232df6ad1823"
+sha256 = "0fd484d662eaf35b074db66082c1d83771d74e9f6b57f6d31e156ab9e85e5e98"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
@@ -4523,11 +4523,27 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "@types/chai"
+version = "5.2.3"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "@types/debug"
 version = "4.1.13"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@types/deep-eql"
+version = "4.0.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -4787,6 +4803,30 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "@vitest/mocker"
+version = "5.1.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@vitest/spy"
+version = "5.1.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "assertion-error"
+version = "2.0.1"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "bail"
 version = "2.0.2"
 source = "registry"
@@ -4800,6 +4840,14 @@ version = "2.0.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "chai"
+version = "6.3.0"
+source = "registry"
+declared = "MIT"
+scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -4923,6 +4971,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "es-module-lexer"
+version = "2.3.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "escape-string-regexp"
 version = "5.0.0"
 source = "registry"
@@ -4936,6 +4992,22 @@ version = "3.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "estree-walker"
+version = "3.0.3"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "expect-type"
+version = "1.4.0"
+source = "registry"
+declared = "Apache-2.0"
+scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -5707,6 +5779,14 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "obug"
+version = "3.0.0"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "parse-entities"
 version = "4.0.2"
 source = "registry"
@@ -5875,6 +5955,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "std-env"
+version = "4.3.0"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "streamdown"
 version = "2.8.1"
 source = "registry"
@@ -5917,6 +6005,22 @@ scope = "dev"
 ecosystem = "pnpm"
 name = "tapable"
 version = "2.3.6"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "tinybench"
+version = "6.2.5"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "tinyexec"
+version = "1.5.1"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6059,11 +6163,27 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "vitest"
+version = "5.1.2"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "web-namespaces"
 version = "2.0.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "why-is-node-running"
+version = "3.2.1"
+source = "registry"
+declared = "MIT"
+scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"

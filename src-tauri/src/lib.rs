@@ -186,6 +186,34 @@ fn describe_failed_ids(state: State<'_, describe::DescribeState>) -> Result<Vec<
     describe::pass::failed_ids(&conn).map_err(|e| e.to_string())
 }
 
+/// Opens Settings at the Description section, for Image ▸ Describe with no
+/// model set.
+#[tauri::command]
+fn describe_open_settings(app: AppHandle) {
+    menu::open_settings(&app, Some("describe"));
+}
+
+/// How many of `ids` already have a current description, for the question
+/// before describing them again.
+#[tauri::command]
+fn describe_described_count(
+    state: State<'_, describe::DescribeState>,
+    ids: Vec<String>,
+) -> Result<usize, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::described_count(&conn, &ids).map_err(|e| e.to_string())
+}
+
+/// The first-run question's count and hours; `None` when it shouldn't be asked.
+#[tauri::command]
+fn describe_first_run(
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+) -> Result<Option<describe::FirstRun>, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::first_run(&prefs, &conn).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn ingest_prescan(
     state: State<'_, AppState>,
@@ -1671,6 +1699,9 @@ pub fn run() {
             describe_status,
             describe_pending_count,
             describe_failed_ids,
+            describe_described_count,
+            describe_open_settings,
+            describe_first_run,
             ingest_prescan,
             ingest_start,
             last_batch,
