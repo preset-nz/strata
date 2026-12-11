@@ -592,9 +592,11 @@ impl Pass {
     /// turn). `tried` keeps an image whose re-run failed from coming back in
     /// the same run.
     fn library(&self, tried: &HashSet<String>) -> Result<VecDeque<Pending>> {
+        // Read before taking the lock: `translate` reads the library itself,
+        // and the lock isn't reentrant.
+        let translate = (self.translate)();
         let conn = self.db.0.lock().unwrap();
         let mut all = pending(&conn)?;
-        let translate = (self.translate)();
         if translate.on {
             let described: HashSet<String> = all.iter().map(|p| p.image_id.clone()).collect();
             all.extend(
@@ -615,8 +617,8 @@ impl Pass {
     /// so a wait for the server doesn't lose it.
     #[allow(clippy::type_complexity)]
     fn next(&self, library: &mut VecDeque<Pending>) -> Result<(Option<(Pending, bool)>, usize)> {
-        let conn = self.db.0.lock().unwrap();
         let translate = (self.translate)();
+        let conn = self.db.0.lock().unwrap();
         let mut inner = self.control.inner.lock().unwrap();
         while let Some((id, again)) = inner.queue.front().cloned() {
             if let Some(p) = asked_for(&conn, &id, again, &translate)? {

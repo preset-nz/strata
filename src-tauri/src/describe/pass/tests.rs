@@ -91,12 +91,20 @@ fn fixture(n: usize) -> Fixture {
     }
     Fixture {
         pass: Arc::new(Pass {
-            db,
+            db: db.clone(),
             store,
             control: Arc::new(Control::default()),
             heavy: HeavyJob::default(),
             embedding_model: Arc::new(vector::ModelRef::default),
-            translate: Arc::new(Translate::default),
+            // Reads the library, as the app's does (`describe::translation`):
+            // the pass must not hold the lock when it asks.
+            translate: {
+                let db = db.clone();
+                Arc::new(move || {
+                    drop(db.0.lock().unwrap());
+                    Translate::default()
+                })
+            },
             timing: Timing {
                 retry: Duration::from_millis(100),
                 budget: Duration::from_secs(5),
