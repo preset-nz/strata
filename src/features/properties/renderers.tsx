@@ -11,6 +11,13 @@ import {
   type ColourLabel,
 } from "@/components/image-card/colour-label"
 import { VGA16_HEX, VGA16_LABEL, type Vga16Bucket } from "@/lib/vga16"
+import {
+  DescribeKindRenderer,
+  DescribeSourceRenderer,
+  DescribeStatusRenderer,
+  DescribeTagsRenderer,
+  DescribeTextRenderer,
+} from "./DescribeRenderers"
 import { PaletteExtract } from "./PaletteExtract"
 
 const Vga16BucketRenderer: FieldRenderer = ({ field, value, view }) => {
@@ -160,5 +167,10 @@ export function registerStrataRenderers(): void {
   registerFieldRenderer("date", DateRenderer)
   registerFieldRenderer("file-size", FileSizeRenderer)
   registerFieldRenderer("keyword-chips", KeywordsRenderer)
+  registerFieldRenderer("describe-source", DescribeSourceRenderer)
+  registerFieldRenderer("describe-status", DescribeStatusRenderer)
+  registerFieldRenderer("describe-kind", DescribeKindRenderer)
+  registerFieldRenderer("describe-text", DescribeTextRenderer)
+  registerFieldRenderer("describe-tags", DescribeTagsRenderer)
   registerFieldRenderer("palette-extract", PaletteExtractRenderer)
 }

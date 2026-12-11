@@ -15,7 +15,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 pub const BM25_WEIGHTS: &str = "0.0, 10.0, 5.0, 3.0, 1.0";
 
 /// Rebuilds one image's row from the catalog. Keywords are IPTC's, then a
-/// description's tags; the caption is IPTC's, then the description, so an
+/// description's tags and kind word; the caption is IPTC's, then the description, so an
 /// existing caption keeps its place (describe.md, Shape).
 pub fn reindex(conn: &Connection, image_id: &str) -> Result<()> {
     conn.execute(
@@ -35,6 +35,9 @@ pub fn reindex(conn: &Connection, image_id: &str) -> Result<()> {
                         (SELECT group_concat(keyword, ' ') FROM image_keyword WHERE image_id = i.id),
                         (SELECT group_concat(t.value, ' ')
                            FROM image_description d, json_each(d.tags) t
+                          WHERE d.image_id = i.id AND d.status = 'ok'),
+                        (SELECT group_concat(d.kind, ' ')
+                           FROM image_description d
                           WHERE d.image_id = i.id AND d.status = 'ok')),
                     concat_ws(' ',
                         m.iptc_caption,
@@ -150,6 +153,64 @@ mod tests {
         );
         assert_eq!(match_query("\"(mist)\"").as_deref(), Some("\"mist\"*"));
         assert_eq!(match_query("  -- "), None);
+    }
+
+    #[test]
+    fn descriptions_tags_and_kind_are_found_after_the_iptc_caption() {
+        use crate::describe::prompt::Described;
+        use crate::ingest::stages::description::{write_described, write_failed};
+
+        let dir = std::env::temp_dir().join(format!("strata-search-{}", uuid::Uuid::new_v4()));
+        let db = crate::db::Db::open(&dir.join("catalog.sqlite")).unwrap();
+        let conn = db.0.lock().unwrap();
+        for (id, hash) in [("a", "ha"), ("b", "hb")] {
+            conn.execute(
+                "INSERT INTO images (id, content_hash, store_path, original_filename, original_path, byte_size, mime, imported_at, ingest_batch_id)
+                 VALUES (?, ?, 'x', 'img.jpg', '/in', 1, 'image/jpeg', '2026-12-11T00:00:00Z', 'b')",
+                params![id, hash],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO image_metadata (image_id, iptc_caption, extracted_at, stage_version) VALUES ('a', 'Holiday', '2026-12-11T00:00:00Z', 'v')",
+            [],
+        )
+        .unwrap();
+        let d = Described {
+            description: "a dog on a beach".into(),
+            tags: vec!["dog".into(), "sand".into()],
+            kind: "document".into(),
+        };
+        write_described(&conn, "a", "m", &d).unwrap();
+        write_failed(&conn, "b", "m", "no").unwrap();
+        reindex(&conn, "b").unwrap();
+
+        let hits = |q: &str| -> Vec<String> {
+            conn.prepare("SELECT image_id FROM image_search WHERE image_search MATCH ?")
+                .unwrap()
+                .query_map(params![match_query(q).unwrap()], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        assert_eq!(hits("dog beach"), ["a"]);
+        assert_eq!(hits("sand"), ["a"], "a tag");
+        assert_eq!(hits("document"), ["a"], "the kind word");
+        assert_eq!(hits("holiday"), ["a"]);
+        assert!(hits("no").is_empty(), "a failed row adds nothing");
+        let caption: String = conn
+            .query_row(
+                "SELECT caption FROM image_search WHERE image_id = 'a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            caption, "Holiday a dog on a beach",
+            "the IPTC caption comes first"
+        );
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

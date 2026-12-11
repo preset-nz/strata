@@ -1,6 +1,9 @@
 import { PropertyPanel, registerBuiltinRenderers } from "@preset.nz/facets"
-import { useMemo } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useMemo } from "react"
+import { useDescribe } from "@/features/describe/use-describe"
 import { useSelection } from "@/stores/selection"
+import { DescribeSummary } from "./DescribeSummary"
 import { registerStrataRenderers } from "./renderers"
 import { registerStrataScopes } from "./scopes"
 import { useBatchDetails } from "./useBatchDetails"
@@ -17,6 +20,15 @@ export function PropertiesPane() {
 
   const imageId = selection.kind === "image" ? selection.id : null
   const batchId = selection.kind === "batch" ? selection.id : null
+
+  // The pass writes rows behind the pane: reload them as it advances.
+  const queryClient = useQueryClient()
+  const { done, state } = useDescribe((s) => s.progress)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: done and state are the triggers
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ["image-details"] })
+    void queryClient.invalidateQueries({ queryKey: ["describe-summary"] })
+  }, [done, state, queryClient])
 
   const details = useImageDetails(imageId)
   const batch = useBatchDetails(batchId)
@@ -46,10 +58,11 @@ export function PropertiesPane() {
       </header>
       <div className="flex-1 overflow-auto">
         {selection.kind === "images" ? (
-          <div className="flex h-full items-center justify-center p-6 text-center">
-            <p className="text-muted-foreground text-xs">
+          <div>
+            <p className="text-muted-foreground p-3 text-xs">
               {selection.ids.length} images selected.
             </p>
+            <DescribeSummary ids={selection.ids} />
           </div>
         ) : selection.kind === "none" ? (
           <div className="flex h-full items-center justify-center p-6 text-center">

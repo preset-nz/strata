@@ -16,6 +16,7 @@ import {
   SidePanel,
   usePanelState,
 } from "@preset.nz/ux-kit"
+import { useQueryClient } from "@tanstack/react-query"
 import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { open } from "@tauri-apps/plugin-dialog"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -86,6 +87,7 @@ import { isTypingTarget } from "./lib/keyboard"
 import { ORIENTATIONS, type Orientation } from "./lib/orientation"
 import { isOverlayOpen } from "./lib/overlay"
 import { VGA16_BUCKETS, type Vga16Bucket } from "./lib/vga16"
+import { useSearchRequest } from "./stores/search-request"
 import { selectedImageIds, useSelection } from "./stores/selection"
 
 type View =
@@ -171,6 +173,7 @@ function hadStoredSort(): boolean {
 
 function AppShell() {
   usePreferencesBootstrap()
+  const queryClient = useQueryClient()
   const { selection, selectBatch, clear } = useSelection()
   const [view, setView] = useState<View>({ kind: "idle" })
   const [panel, setPanel] = useState<Panel>("library")
@@ -371,6 +374,9 @@ function AppShell() {
         await listen(HISTORY_CHANGED, () => {
           void refreshCounts()
           setReloadToken((t) => t + 1)
+          // An undone edit in Properties changes rows behind the pane too.
+          void queryClient.invalidateQueries({ queryKey: ["image-details"] })
+          void queryClient.invalidateQueries({ queryKey: ["describe-summary"] })
         })
       )
       offs.push(
@@ -410,12 +416,24 @@ function AppShell() {
       cancelled = true
       for (const o of offs) o()
     }
-  }, [refreshCounts])
+  }, [refreshCounts, queryClient])
 
   useEffect(() => {
     const t = setTimeout(() => setSearchQuery(searchText.trim()), 150)
     return () => clearTimeout(t)
   }, [searchText])
+
+  // A tag clicked in Properties: put its words in the field and run the search.
+  const searchNonce = useSearchRequest((s) => s.nonce)
+  useEffect(() => {
+    if (searchNonce === 0) return
+    const text = useSearchRequest.getState().text
+    leaveIngestView()
+    setPanel("library")
+    setSearchText(text)
+    setSearchQuery(text.trim())
+    searchRef.current?.focus()
+  }, [searchNonce, leaveIngestView])
 
   const currentQuery = useMemo(
     () =>

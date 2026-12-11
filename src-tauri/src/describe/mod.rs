@@ -6,8 +6,10 @@
 //! `settings` and `auto` are the only readers of the `describe.*`
 //! preference ids.
 
+pub mod edit;
 pub mod pass;
 pub mod prompt;
+pub mod properties;
 
 use std::sync::Arc;
 

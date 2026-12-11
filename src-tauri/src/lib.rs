@@ -204,6 +204,34 @@ fn describe_described_count(
     describe::pass::described_count(&conn, &ids).map_err(|e| e.to_string())
 }
 
+/// Properties' Description and Tags: sets one field of an image's description.
+/// The field counts as edited, so a re-run keeps it; one undo step.
+#[tauri::command]
+fn describe_edit(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    id: String,
+    edit: describe::edit::Edit,
+) -> Result<(), String> {
+    let step = {
+        let conn = state.db.0.lock().unwrap();
+        describe::edit::change(&conn, &id, &edit).map_err(|e| e.to_string())?
+    };
+    record(&app, &history, step);
+    Ok(())
+}
+
+/// How many of `ids` are described, and the tags they all share.
+#[tauri::command]
+fn describe_summary(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<describe::properties::Summary, String> {
+    let conn = state.db.0.lock().unwrap();
+    describe::properties::summary(&conn, &ids).map_err(|e| e.to_string())
+}
+
 /// The first-run question's count and hours; `None` when it shouldn't be asked.
 #[tauri::command]
 fn describe_first_run(
@@ -334,6 +362,8 @@ struct ImageDetails {
 
     title: String,
     generation: Option<GenerationDetails>,
+    /// What the describing model wrote, or why it couldn't.
+    description: Option<describe::properties::DescriptionDetails>,
 }
 
 /// How a generated image was made, from its provenance record.
@@ -795,6 +825,7 @@ fn get_image_details(
                     keywords: Vec::new(),
                     title: String::new(),
                     generation: None,
+                    description: None,
                 })
             },
         )
@@ -833,6 +864,8 @@ fn get_image_details(
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
+            details.description =
+                describe::properties::details(&conn, &id).map_err(|e| e.to_string())?;
             details.title = display_title(
                 details.generation.as_ref().map(|g| g.prompt.as_str()),
                 &details.original_filename,
@@ -1702,6 +1735,8 @@ pub fn run() {
             describe_described_count,
             describe_open_settings,
             describe_first_run,
+            describe_edit,
+            describe_summary,
             ingest_prescan,
             ingest_start,
             last_batch,

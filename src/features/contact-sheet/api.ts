@@ -28,12 +28,36 @@ export type GenerationDetails = {
   settings: Record<string, unknown> | null
 }
 
+/** What the describing model wrote, or why it couldn't. */
+export type DescriptionDetails = {
+  state: "ok" | "failed"
+  kind: string | null
+  text: string | null
+  tags: string[]
+  model: string | null
+  /** Either field was edited by hand. */
+  edited: boolean
+  error: string | null
+}
+
+export type DescribeSummary = {
+  described: number
+  total: number
+  shared_tags: string[]
+}
+
+/** One field of a description, whole: the new value replaces the old. */
+export type DescribeEdit =
+  | { field: "description"; value: string }
+  | { field: "tags"; value: string[] }
+
 export type ImageDetails = {
   id: string
   content_hash: string
   original_filename: string
   title: string
   generation: GenerationDetails | null
+  description: DescriptionDetails | null
   original_path: string
   byte_size: number
   mime: string
@@ -86,6 +110,15 @@ export type ImageDetails = {
 
 export function batchImported(batchId: string): Promise<ImportedRow[]> {
   return invoke<ImportedRow[]>("batch_imported", { batchId })
+}
+
+/** An edit is one undo step on the Rust side (describe_edit). */
+export function describeEdit(id: string, edit: DescribeEdit): Promise<void> {
+  return invoke<void>("describe_edit", { id, edit })
+}
+
+export function describeSummary(ids: string[]): Promise<DescribeSummary> {
+  return invoke<DescribeSummary>("describe_summary", { ids })
 }
 
 export function getImageDetails(id: string): Promise<ImageDetails | null> {
