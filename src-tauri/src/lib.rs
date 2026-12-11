@@ -45,6 +45,8 @@ pub struct AppState {
     pub project_roots: Vec<PathBuf>,
     /// A heavy GPU job holding the card; the describing pass waits for it.
     pub heavy_job: describe::pass::HeavyJob,
+    /// Query vectors of this session, so a retyped search costs no request.
+    pub query_cache: Arc<describe::vector::QueryCache>,
 }
 
 fn ingest_options(prefs: &Preferences) -> IngestOptions {
@@ -216,10 +218,33 @@ fn describe_edit(
 ) -> Result<(), String> {
     let step = {
         let conn = state.db.0.lock().unwrap();
-        describe::edit::change(&conn, &id, &edit).map_err(|e| e.to_string())?
+        // The next search reflects the new text's meaning, after the edit and
+        // after its undo or redo; best effort, on its own thread.
+        let (db, prefs) = (state.db.clone(), state.prefs.clone());
+        let changed: describe::edit::Changed = Arc::new(move |id: &str| {
+            describe::embed_in_background(db.clone(), &prefs, id.to_string())
+        });
+        describe::edit::change(&conn, &id, &edit, changed).map_err(|e| e.to_string())?
     };
     record(&app, &history, step);
     Ok(())
+}
+
+/// The Search model and how many descriptions still wait for a vector from
+/// it, or nothing when none do: the question "Embed N descriptions?".
+#[tauri::command]
+fn describe_embed_status(state: State<'_, AppState>) -> Option<describe::EmbedStatus> {
+    describe::embed_status(&state.prefs, &state.db.0.lock().unwrap())
+}
+
+/// Embeds every description that has no vector from the Search model. Search
+/// stays on words alone for the images still missing one.
+#[tauri::command]
+async fn describe_reembed(state: State<'_, AppState>) -> Result<usize, String> {
+    let (db, prefs) = (state.db.clone(), state.prefs.clone());
+    tokio::task::spawn_blocking(move || describe::reembed(&db, &prefs))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// How many of `ids` are described, and the tags they all share.
@@ -493,21 +518,46 @@ const ROW_SOURCE: &str = "images i \
                           LEFT JOIN prompt pr ON pr.prompt_id = g.prompt_id \
                           LEFT JOIN image_mark mk ON mk.image_id = i.id";
 
-/// With a typed query, joins the keyword index so only matches remain and
-/// each row carries its BM25 score (lower is better). The join's parameter
-/// comes before the WHERE clause's, so its binding goes first.
-fn search_join(query: Option<&str>) -> (String, Vec<rusqlite::types::Value>) {
-    match query.and_then(search::match_query) {
-        Some(q) => (
-            format!(
-                " JOIN (SELECT image_id AS hit_id, bm25(image_search, {w}) AS score \
-                 FROM image_search WHERE image_search MATCH ?) hit ON hit.hit_id = i.id",
-                w = search::BM25_WEIGHTS
-            ),
-            vec![rusqlite::types::Value::Text(q)],
+/// With a typed query, joins its ranked hits (`search::candidates`) so only
+/// matches remain and each row carries its place in the list (`hit.rank`,
+/// lower is better). The join's parameter comes before the WHERE clause's,
+/// so its binding goes first.
+fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>) {
+    match hits {
+        Some(ids) => (
+            " JOIN (SELECT CAST(key AS INTEGER) AS rank, value AS hit_id \
+              FROM json_each(?)) hit ON hit.hit_id = i.id"
+                .to_string(),
+            vec![rusqlite::types::Value::Text(
+                serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()),
+            )],
         ),
         None => (String::new(), Vec::new()),
     }
+}
+
+/// The ranked hits for a typed query: words first, then what only matches
+/// the meaning. `None` when nothing searchable was typed. Embedding the query
+/// is a blocking request, so this runs off the main thread.
+async fn ranked_hits(state: &AppState, query: Option<&str>) -> Result<Option<Vec<String>>, String> {
+    let Some(typed) = query.map(str::to_string) else {
+        return Ok(None);
+    };
+    let (db, prefs, cache) = (
+        state.db.clone(),
+        state.prefs.clone(),
+        state.query_cache.clone(),
+    );
+    tokio::task::spawn_blocking(move || {
+        if search::match_query(&typed).is_none() {
+            return Ok(None);
+        }
+        let meaning = describe::meaning_hits(&db, &prefs, &cache, &typed);
+        let conn = db.0.lock().unwrap();
+        search::candidates(&conn, &typed, &meaning).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A generated image is titled from its prompt; anything else by its filename.
@@ -643,7 +693,7 @@ fn build_where(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn list_images(
+async fn list_images(
     state: State<'_, AppState>,
     offset: i64,
     limit: i64,
@@ -672,7 +722,8 @@ fn list_images(
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
 
-    let (join_sql, mut bound) = search_join(query.as_deref());
+    let hits = ranked_hits(&state, query.as_deref()).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -696,7 +747,7 @@ fn list_images(
     let order = if join_sql.is_empty() {
         sort_clause(sort_key, direction.as_deref())
     } else {
-        "hit.score ASC, i.imported_at DESC".to_string()
+        "hit.rank ASC".to_string()
     };
     let sql = format!(
         "SELECT {ROW_COLUMNS} FROM {ROW_SOURCE}{join_sql}{where_sql} ORDER BY {order} LIMIT ? OFFSET ?"
@@ -940,7 +991,7 @@ fn list_orientation_counts(state: State<'_, AppState>) -> Result<Vec<Orientation
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn library_count(
+async fn library_count(
     state: State<'_, AppState>,
     buckets: Option<Vec<String>>,
     orientations: Option<Vec<String>>,
@@ -961,7 +1012,8 @@ fn library_count(
         .map(|o| allowed_orientations(o))
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
-    let (join_sql, mut bound) = search_join(query.as_deref());
+    let hits = ranked_hits(&state, query.as_deref()).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -1133,6 +1185,7 @@ fn purge_one(
         "DELETE FROM generation_output WHERE image_id = ?",
         "DELETE FROM provenance_checked WHERE image_id = ?",
         "DELETE FROM image_description WHERE image_id = ?",
+        "DELETE FROM description_vec WHERE image_id = ?",
         "DELETE FROM images WHERE id = ?",
     ] {
         conn.execute(sql, params![id]).map_err(|e| e.to_string())?;
@@ -1697,11 +1750,16 @@ pub fn run() {
                 db.clone(),
                 store.clone(),
                 heavy_job.clone(),
+                {
+                    let prefs = prefs.clone();
+                    Arc::new(move || describe::embedding_model(&prefs))
+                },
             ));
             app.manage(prefs.clone());
             describe::schedule(app.handle());
             app.manage(AppState {
                 heavy_job,
+                query_cache: Arc::default(),
                 db,
                 store,
                 job_lock: Arc::new(AsyncMutex::new(())),
@@ -1733,6 +1791,8 @@ pub fn run() {
             describe_pending_count,
             describe_failed_ids,
             describe_described_count,
+            describe_embed_status,
+            describe_reembed,
             describe_open_settings,
             describe_first_run,
             describe_edit,
@@ -2010,7 +2070,8 @@ mod catalog_round_trip {
         let conn = db.0.lock().unwrap();
 
         let search = |typed: &str| -> Vec<ImportedRow> {
-            let (join_sql, mut bound) = search_join(Some(typed));
+            let hits = search::candidates(&conn, typed, &[]).unwrap();
+            let (join_sql, mut bound) = search_join(hits.as_deref());
             let (where_sql, where_bound) =
                 build_where(&[], &[], &[], None, None, None, DeletedFilter::HideDeleted);
             bound.extend(where_bound);
@@ -2018,7 +2079,7 @@ mod catalog_round_trip {
                 &conn,
                 &format!("{join_sql}{where_sql}"),
                 &bound,
-                "hit.score ASC",
+                "hit.rank ASC",
             )
         };
         assert_eq!(search("lich").len(), 1, "prefix of a prompt word");
@@ -2030,6 +2091,39 @@ mod catalog_round_trip {
         assert!(search("lichen fungal").is_empty(), "all words must match");
 
         assert_eq!(search::backfill(&conn).unwrap(), 0, "already indexed");
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_meaning_only_hit_follows_the_word_hits_and_the_count_matches_the_list() {
+        let (db, dir) = catalog();
+        ingest_one(&db, &dir);
+        let conn = db.0.lock().unwrap();
+        // "fungal" is in no word of the catalog; the meaning search found it.
+        let hits = search::candidates(&conn, "fungal", &[IMAGE.to_string()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(hits, [IMAGE]);
+        let (join_sql, mut bound) = search_join(Some(&hits));
+        let (where_sql, where_bound) =
+            build_where(&[], &[], &[], None, None, None, DeletedFilter::HideDeleted);
+        bound.extend(where_bound);
+        let rows = list(
+            &conn,
+            &format!("{join_sql}{where_sql}"),
+            &bound,
+            "hit.rank ASC",
+        );
+        let counted: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM images i{join_sql}{where_sql}"),
+                rusqlite::params_from_iter(bound.iter()),
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((rows.len() as i64, counted), (1, 1));
+        assert!(search::candidates(&conn, "  ", &[]).unwrap().is_none());
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }

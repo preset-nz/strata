@@ -4,6 +4,7 @@ import {
   canPause,
   cellView,
   type DescribeProgress,
+  embedText,
   firstRunText,
   IDLE,
   timeLeftText,
@@ -104,6 +105,12 @@ describe("the questions", () => {
     expect(firstRunText(8412, 6 * 3600)).toBe(
       "Describe 8,412 images? It runs in the background and needs about 6 h."
     )
+  })
+  it("names the Search model and the count", () => {
+    expect(embedText(8412, "qwen3-embedding")).toBe(
+      "Embed 8,412 descriptions with qwen3-embedding? Until then, search finds words only."
+    )
+    expect(embedText(1, "m")).toContain("1 description ")
   })
   it("counts the described images", () => {
     expect(againText(12)).toBe(

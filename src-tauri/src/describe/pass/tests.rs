@@ -93,6 +93,7 @@ fn fixture(n: usize) -> Fixture {
             store,
             control: Arc::new(Control::default()),
             heavy: HeavyJob::default(),
+            embedding_model: Arc::new(String::new),
             timing: Timing {
                 retry: Duration::from_millis(100),
                 budget: Duration::from_secs(5),
@@ -631,4 +632,64 @@ fn only_current_descriptions_count_as_described() {
     let ids: Vec<String> = (0..4).map(id).collect();
     assert_eq!(described_count(&conn, &ids).unwrap(), 1);
     assert_eq!(described_count(&conn, &[]).unwrap(), 0);
+}
+
+fn embeddings(line: &str) -> (u16, String) {
+    assert!(line.starts_with("POST /v1/embeddings"), "{line}");
+    (
+        200,
+        r#"{"data":[{"index":0,"embedding":[0.0,1.0,0.0]}]}"#.to_string(),
+    )
+}
+
+#[test]
+fn a_description_is_embedded_right_after_it_is_stored() {
+    let mut f = fixture(1);
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    let (base, seen) = serve(
+        bind(),
+        Arc::new(|line| {
+            if is_chat(line) {
+                (200, chat(GOOD))
+            } else {
+                embeddings(line)
+            }
+        }),
+    );
+    wait(&start(&f, &base), |p| p.state == State::Idle);
+    let conn = f.pass.db.0.lock().unwrap();
+    let (model, dims): (String, i64) = conn
+        .query_row(
+            "SELECT model, dims FROM description_vec WHERE image_id = ?",
+            params![id(0)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((model.as_str(), dims), ("qwen3-embedding", 3));
+    let sent = seen.lock().unwrap().join("\n");
+    assert!(sent.contains("Two dolphins near a fishing boat."));
+}
+
+#[test]
+fn a_server_that_cannot_embed_never_fails_the_description() {
+    let mut f = fixture(1);
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    let (base, _) = serve(
+        bind(),
+        Arc::new(|line| {
+            if is_chat(line) {
+                (200, chat(GOOD))
+            } else {
+                (404, r#"{"error":{"message":"no such model"}}"#.to_string())
+            }
+        }),
+    );
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!((last.done, last.failed), (1, 0));
+    assert_eq!(row(&f.pass.db, &id(0)).unwrap().0, "ok");
+    let conn = f.pass.db.0.lock().unwrap();
+    let vectors: i64 = conn
+        .query_row("SELECT COUNT(*) FROM description_vec", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(vectors, 0);
 }

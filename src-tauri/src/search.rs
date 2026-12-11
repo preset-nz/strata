@@ -94,6 +94,51 @@ pub fn match_query(typed: &str) -> Option<String> {
     Some(terms.join(" "))
 }
 
+/// The images whose words match `typed`, best BM25 score first. Empty when
+/// nothing searchable was typed.
+pub fn word_hits(conn: &Connection, typed: &str) -> Result<Vec<String>> {
+    let Some(q) = match_query(typed) else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT image_id FROM image_search WHERE image_search MATCH ? \
+         ORDER BY bm25(image_search, {BM25_WEIGHTS})"
+    ))?;
+    let ids = stmt
+        .query_map(params![q], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
+/// One list from two: exact-word hits first in their own order, then the
+/// images that match only by meaning, in theirs (nearest first). Not rank
+/// fusion: a word hit never falls below a meaning-only one (handover,
+/// 2026-12-11).
+pub fn fuse(words: &[String], meaning: &[String]) -> Vec<String> {
+    let mut seen: std::collections::HashSet<&str> = words.iter().map(String::as_str).collect();
+    let mut out = words.to_vec();
+    for id in meaning {
+        if seen.insert(id) {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// The ranked image ids for a typed query, or `None` when nothing
+/// searchable was typed. `meaning` is the nearest images by cosine, empty
+/// when search by meaning is off, stale or offline.
+pub fn candidates(
+    conn: &Connection,
+    typed: &str,
+    meaning: &[String],
+) -> Result<Option<Vec<String>>> {
+    if match_query(typed).is_none() {
+        return Ok(None);
+    }
+    Ok(Some(fuse(&word_hits(conn, typed)?, meaning)))
+}
+
 /// Draw Things weights a phrase as `(mist:1.3)`; the number is noise to a
 /// reader looking for "mist". Drops `:<number>` before a closing bracket.
 pub fn strip_weights(prompt: &str) -> String {
@@ -134,6 +179,19 @@ fn is_long_digit_run(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn exact_words_come_first_then_meaning_only_hits() {
+        // "c" is nearest by meaning but has no word hit: it follows "b".
+        let merged = fuse(&ids(&["a", "b"]), &ids(&["c", "b", "d"]));
+        assert_eq!(merged, ids(&["a", "b", "c", "d"]));
+        assert_eq!(fuse(&[], &ids(&["x"])), ids(&["x"]));
+        assert_eq!(fuse(&ids(&["a"]), &[]), ids(&["a"]));
+    }
 
     #[test]
     fn weights_are_stripped_and_other_colons_kept() {

@@ -10,6 +10,7 @@ pub mod edit;
 pub mod pass;
 pub mod prompt;
 pub mod properties;
+pub mod vector;
 
 use std::sync::Arc;
 
@@ -57,7 +58,6 @@ impl Language {
 pub struct DescribeSettings {
     /// Server, key and model, in the form the agent kit's client takes.
     pub client: client::Settings,
-    #[allow(dead_code)] // first read by story 05 (search by meaning)
     pub embedding_model: String,
     #[allow(dead_code)] // first read by story 06 (Deutsch)
     pub language: Language,
@@ -138,11 +138,19 @@ pub struct DescribeState {
 }
 
 impl DescribeState {
-    pub fn new(db: Arc<Db>, store: StoreRoot, heavy: HeavyJob) -> Self {
+    /// `embedding_model` reads the Search model as it is now, so the pass
+    /// embeds with a model picked while it runs.
+    pub fn new(
+        db: Arc<Db>,
+        store: StoreRoot,
+        heavy: HeavyJob,
+        embedding_model: pass::ModelNow,
+    ) -> Self {
         Self {
             pass: Arc::new(Pass {
                 db,
                 store,
+                embedding_model,
                 control: Arc::new(Control::default()),
                 heavy,
                 timing: Timing::default(),
@@ -346,4 +354,98 @@ mod tests {
         let err = chat_models(format!("http://127.0.0.1:{port}/v1"), String::new()).unwrap_err();
         assert!(err.contains("Nothing answers"), "{err}");
     }
+}
+
+/// The Search model as saved now; empty means search by meaning is off.
+pub fn embedding_model(prefs: &Preferences) -> String {
+    prefs
+        .get_text(DESCRIBE_EMBEDDING_MODEL)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+/// The images that match `typed` by meaning, nearest first, or none when
+/// search by meaning is off, the Search model changed and the vectors are
+/// still the old model's, the query is shorter than three characters, or the
+/// server doesn't answer in time. Never an error: search carries on with
+/// words alone.
+pub fn meaning_hits(
+    db: &Db,
+    prefs: &Preferences,
+    cache: &Arc<vector::QueryCache>,
+    typed: &str,
+) -> Vec<String> {
+    let typed = typed.trim();
+    let Some(s) = settings(prefs) else {
+        return Vec::new();
+    };
+    if s.embedding_model.is_empty() || typed.chars().count() < 3 {
+        return Vec::new();
+    }
+    if vector::stale(&db.0.lock().unwrap(), &s.embedding_model).unwrap_or(true) {
+        return Vec::new();
+    }
+    let embedder = Arc::new(Http::new(&s.client));
+    let Some(query) = vector::query_vector(
+        cache,
+        embedder,
+        &s.embedding_model,
+        typed,
+        vector::QUERY_BUDGET,
+    ) else {
+        return Vec::new();
+    };
+    let conn = db.0.lock().unwrap();
+    vector::nearest(
+        &conn,
+        &s.embedding_model,
+        &query,
+        vector::MEANING_FLOOR,
+        vector::MEANING_CAP,
+    )
+    .map(|hits| hits.into_iter().map(|(id, _)| id).collect())
+    .unwrap_or_default()
+}
+
+/// After an edit: makes the image's vector again, on its own thread and
+/// best effort. A failure leaves the old vector until the next catch-up.
+pub fn embed_in_background(db: Arc<Db>, prefs: &Preferences, image_id: String) {
+    let Some(s) = settings(prefs) else { return };
+    if s.embedding_model.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let http = Http::new(&s.client);
+        if let Err(e) = vector::embed_image(&db, &http, &s.embedding_model, &image_id) {
+            eprintln!("describe: embedding {image_id} failed: {e}");
+        }
+    });
+}
+
+/// What the re-embed question needs: the Search model and how many
+/// descriptions have no vector from it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EmbedStatus {
+    pub model: String,
+    pub pending: usize,
+}
+
+/// `None` when no Search model is set or nothing waits for a vector.
+pub fn embed_status(prefs: &Preferences, conn: &rusqlite::Connection) -> Option<EmbedStatus> {
+    let model = embedding_model(prefs);
+    if model.is_empty() || settings(prefs).is_none() {
+        return None;
+    }
+    let pending = vector::pending(conn, &model).ok()?.len();
+    (pending > 0).then_some(EmbedStatus { model, pending })
+}
+
+/// Makes every missing or stale vector with the saved Search model.
+pub fn reembed(db: &Db, prefs: &Preferences) -> Result<usize, String> {
+    let s = settings(prefs).ok_or("No model server is set up.")?;
+    if s.embedding_model.is_empty() {
+        return Err("No Search model is set.".into());
+    }
+    vector::embed_pending(db, &Http::new(&s.client), &s.embedding_model)
 }

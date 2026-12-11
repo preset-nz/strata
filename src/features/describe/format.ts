@@ -120,3 +120,9 @@ export function againText(described: number): string {
     ? "1 of these is already described. Describe it again?"
     : `${count(described)} of these are already described. Describe them again?`
 }
+
+/** The re-embed question's text, after the Search model changed. */
+export function embedText(pending: number, model: string): string {
+  const n = `${count(pending)} ${pending === 1 ? "description" : "descriptions"}`
+  return `Embed ${n} with ${model}? Until then, search finds words only.`
+}

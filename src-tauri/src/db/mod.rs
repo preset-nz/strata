@@ -316,6 +316,22 @@ const MIGRATIONS: &[(i64, &str)] = &[
     );
     "#,
     ),
+    // v9 — Search by meaning (`describe/vector.rs`). One vector per image,
+    // little-endian f32 in a BLOB, with the model that made it: a vector
+    // from another model is stale and is made again. Nearest neighbours are
+    // found by cosine in Rust, which is plenty for a library of ~10k images.
+    (
+        9,
+        r#"
+    CREATE TABLE description_vec (
+        image_id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        dims INTEGER NOT NULL,
+        embedding BLOB NOT NULL,
+        embedded_at TEXT NOT NULL
+    );
+    "#,
+    ),
 ];
 
 fn apply_migrations(conn: &Connection) -> Result<()> {

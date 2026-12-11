@@ -119,11 +119,20 @@ fn write(conn: &Connection, image_id: &str, column: Column, was: &Was) -> Result
     Ok(())
 }
 
+/// Called with the image id after an edit, its undo or its redo has
+/// changed the text, so the image's vector can be made again.
+pub type Changed = std::sync::Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Applies an edit and returns the undo step that takes it back. `None` when
 /// the field already reads that way. Only a described image can be edited.
 /// Undo and redo restore this field alone, so a re-run in between keeps its
 /// refreshed other field.
-pub fn change(conn: &Connection, image_id: &str, edit: &Edit) -> Result<Option<Step>> {
+pub fn change(
+    conn: &Connection,
+    image_id: &str,
+    edit: &Edit,
+    changed: Changed,
+) -> Result<Option<Step>> {
     let column = edit.column();
     let Some(before) = read(conn, image_id, column)? else {
         bail!("this image has no description to edit");
@@ -138,11 +147,21 @@ pub fn change(conn: &Connection, image_id: &str, edit: &Edit) -> Result<Option<S
         edited_at: Some(Utc::now()),
     };
     write(conn, image_id, column, &after)?;
+    changed(image_id);
     let (id_undo, id_redo) = (image_id.to_string(), image_id.to_string());
+    let (on_undo, on_redo) = (changed.clone(), changed);
     Ok(Some(Step {
         label: edit.label().to_string(),
-        undo: Box::new(move |conn| write(conn, &id_undo, column, &before)),
-        redo: Box::new(move |conn| write(conn, &id_redo, column, &after)),
+        undo: Box::new(move |conn| {
+            write(conn, &id_undo, column, &before)?;
+            on_undo(&id_undo);
+            Ok(())
+        }),
+        redo: Box::new(move |conn| {
+            write(conn, &id_redo, column, &after)?;
+            on_redo(&id_redo);
+            Ok(())
+        }),
     }))
 }
 
@@ -186,6 +205,34 @@ mod tests {
         .unwrap()
     }
 
+    fn none() -> Changed {
+        std::sync::Arc::new(|_| {})
+    }
+
+    #[test]
+    fn an_edit_its_undo_and_its_redo_each_ask_for_a_new_vector() {
+        let (db, dir) = catalog();
+        let conn = db.0.lock().unwrap();
+        write_described(&conn, ID, "m", &described("a dog", "dog")).unwrap();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = asked.clone();
+        let step = change(
+            &conn,
+            ID,
+            &Edit::Description("a cat".into()),
+            std::sync::Arc::new(move |id| log.lock().unwrap().push(id.to_string())),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 1, "the edit");
+        (step.undo)(&conn).unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 2, "its undo");
+        (step.redo)(&conn).unwrap();
+        assert_eq!(*asked.lock().unwrap(), [ID, ID, ID], "its redo");
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
     fn found(conn: &Connection, word: &str) -> i64 {
         conn.query_row(
             "SELECT COUNT(*) FROM image_search WHERE image_search MATCH ?",
@@ -208,7 +255,7 @@ mod tests {
             "".into(),
             "Dog".into(),
         ]);
-        let step = change(&conn, ID, &tags).unwrap().unwrap();
+        let step = change(&conn, ID, &tags, none()).unwrap().unwrap();
         assert_eq!(step.label, "Edit Tags");
         let (description, tags, d_edited, t_edited) = state(&conn);
         assert_eq!(description, "a dog on a beach");
@@ -236,22 +283,24 @@ mod tests {
     fn a_no_op_is_no_step_and_a_missing_row_is_refused() {
         let (db, dir) = catalog();
         let conn = db.0.lock().unwrap();
-        assert!(change(&conn, ID, &Edit::Description("x".into())).is_err());
+        assert!(change(&conn, ID, &Edit::Description("x".into()), none()).is_err());
         write_described(&conn, ID, "m", &described("a dog", "dog")).unwrap();
-        assert!(change(&conn, ID, &Edit::Description(" a dog ".into()))
-            .unwrap()
-            .is_none());
-        assert!(change(&conn, ID, &Edit::Tags(vec!["DOG".into()]))
+        assert!(
+            change(&conn, ID, &Edit::Description(" a dog ".into()), none())
+                .unwrap()
+                .is_none()
+        );
+        assert!(change(&conn, ID, &Edit::Tags(vec!["DOG".into()]), none())
             .unwrap()
             .is_none());
         write_failed(&conn, ID, "m", UNREADABLE).unwrap();
         assert!(
-            change(&conn, ID, &Edit::Description("x".into())).is_ok(),
+            change(&conn, ID, &Edit::Description("x".into()), none()).is_ok(),
             "a failed re-run keeps the description, so it stays editable"
         );
         conn.execute("UPDATE image_description SET status = 'failed'", [])
             .unwrap();
-        assert!(change(&conn, ID, &Edit::Description("y".into())).is_err());
+        assert!(change(&conn, ID, &Edit::Description("y".into()), none()).is_err());
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -261,7 +310,7 @@ mod tests {
         let (db, dir) = catalog();
         let conn = db.0.lock().unwrap();
         write_described(&conn, ID, "m", &described("first", "one")).unwrap();
-        change(&conn, ID, &Edit::Description("mine".into()))
+        change(&conn, ID, &Edit::Description("mine".into()), none())
             .unwrap()
             .unwrap();
         write_described(&conn, ID, "m", &described("second", "two")).unwrap();

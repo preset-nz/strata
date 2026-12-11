@@ -7,10 +7,11 @@ import {
 import { ConfirmDialog } from "@preset.nz/ux-kit"
 import { invoke } from "@tauri-apps/api/core"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { againText, firstRunText } from "./format"
-import { AUTO, MODEL } from "./prefs"
+import { againText, embedText, firstRunText } from "./format"
+import { AUTO, EMBEDDING_MODEL, MODEL } from "./prefs"
 
 type FirstRun = { pending: number; seconds?: number }
+type EmbedStatus = { model: string; pending: number }
 type Again = { ids: string[]; described: number }
 
 const start = (ids: string[] | null, again: boolean) =>
@@ -64,8 +65,39 @@ export function useDescribeFlow(selectedImages: string[]) {
     }
   }, [model, loaded])
 
+  // The re-embed question: the Search model changed while descriptions wait
+  // for a vector from it. Until answered, search finds words only.
+  const searchModel = usePreference<string>(EMBEDDING_MODEL, "").trim()
+  const [embed, setEmbed] = useState<EmbedStatus | null>(null)
+  const lastSearchModel = useRef<string | null>(null)
+  useEffect(() => {
+    if (!loaded) return
+    const before = lastSearchModel.current
+    lastSearchModel.current = searchModel
+    if (before === null || before === searchModel || searchModel === "") return
+    invoke<EmbedStatus | null>("describe_embed_status")
+      .then((q) => q && setEmbed(q))
+      .catch((e) => console.error("describe_embed_status failed:", e))
+  }, [searchModel, loaded])
+
   const dialogs = (
     <>
+      <ConfirmDialog
+        open={embed !== null}
+        onOpenChange={(open) => {
+          if (!open) setEmbed(null)
+        }}
+        title="Search by meaning"
+        confirmLabel="Embed"
+        cancelLabel="Later"
+        onConfirm={async () => {
+          await invoke("describe_reembed").catch((e) =>
+            console.error("describe_reembed failed:", e)
+          )
+        }}
+      >
+        {embed ? embedText(embed.pending, embed.model) : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={firstRun !== null}
         onOpenChange={(open) => {

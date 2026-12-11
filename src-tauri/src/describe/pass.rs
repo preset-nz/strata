@@ -18,6 +18,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::db::Db;
+use crate::describe::vector;
 use crate::ingest::stages::description::{
     self as stage, Config, Outcome, Stop, LANGUAGE, STAGE_VERSION,
 };
@@ -219,12 +220,16 @@ impl Default for Timing {
 }
 
 /// Everything a pass runs on.
+/// The Search model as saved now, read when an image is embedded.
+pub type ModelNow = Arc<dyn Fn() -> String + Send + Sync>;
+
 pub struct Pass {
     pub db: Arc<Db>,
     pub store: StoreRoot,
     pub control: Arc<Control>,
     pub heavy: HeavyJob,
     pub timing: Timing,
+    pub embedding_model: ModelNow,
 }
 
 /// An image waiting for a description.
@@ -572,6 +577,7 @@ impl Pass {
             };
             let Some((image, queued)) = next else {
                 self.keep(&s.model, &estimate);
+                self.embed_pending(&http);
                 match self.control.stop_unless_kicked() {
                     Some(idle) => return emit(&idle),
                     None => {
@@ -615,7 +621,10 @@ impl Pass {
                 &cancel,
             );
             let failed = match outcome {
-                Ok(Outcome::Described) => false,
+                Ok(Outcome::Described) => {
+                    self.embed(&http, &image.image_id);
+                    false
+                }
                 Ok(Outcome::Failed(_)) => true,
                 Err(Stop::Server(message)) => {
                     // Asked again after the wait; the wait isn't timed.
@@ -659,6 +668,30 @@ impl Pass {
                 p.loading = false;
                 p.seconds_left = estimate.seconds_left();
             }));
+        }
+    }
+
+    /// Makes the image's vector after its description. Never fails the
+    /// description: an image without one is caught up by `embed_pending`.
+    fn embed(&self, http: &Http, image_id: &str) {
+        let model = (self.embedding_model)();
+        if model.is_empty() {
+            return;
+        }
+        if let Err(e) = vector::embed_image(&self.db, http, &model, image_id) {
+            eprintln!("describe: embedding {image_id} failed: {e}");
+        }
+    }
+
+    /// Catches up the images that have no vector yet: a Search model set
+    /// late, or a server that was down when they were described.
+    fn embed_pending(&self, http: &Http) {
+        let model = (self.embedding_model)();
+        if model.is_empty() {
+            return;
+        }
+        if let Err(e) = vector::embed_pending(&self.db, http, &model) {
+            eprintln!("describe: embedding the rest failed: {e}");
         }
     }
 
