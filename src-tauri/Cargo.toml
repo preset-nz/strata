@@ -41,7 +41,7 @@ hex = "0.4"
 kamadak-exif = "0.6"
 preset-preferences = { version = "0.2", features = ["tauri"] }
 preset-app-kit = "0.1.9"
-preset-agent-kit = "0.2"
+preset-agent-kit = "0.3"
 sys-locale = "0.3"
 sqlite-vec = "0.1.9"
 
@@ -50,8 +50,3 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSEvent", "NSApplication", "block2"] }
 block2 = "0.6"
 
-
-# preset-agent-kit 0.2 is unpublished: taken by path until it is released
-# (guidance runbooks/pending-releases.md).
-[patch.crates-io]
-preset-agent-kit = { path = "../../../packages/main/agent-kit" }
