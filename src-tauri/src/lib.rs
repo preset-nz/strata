@@ -224,7 +224,11 @@ fn describe_edit(
         let changed: describe::edit::Changed = Arc::new(move |id: &str| {
             describe::embed_in_background(db.clone(), &prefs, id.to_string())
         });
-        describe::edit::change(&conn, &id, &edit, changed).map_err(|e| e.to_string())?
+        // The row Properties shows is the row edited.
+        let language =
+            describe::properties::shown_language(&conn, &id, describe::language(&state.prefs))
+                .map_err(|e| e.to_string())?;
+        describe::edit::change(&conn, &id, language, &edit, changed).map_err(|e| e.to_string())?
     };
     record(&app, &history, step);
     Ok(())
@@ -254,7 +258,29 @@ fn describe_summary(
     ids: Vec<String>,
 ) -> Result<describe::properties::Summary, String> {
     let conn = state.db.0.lock().unwrap();
-    describe::properties::summary(&conn, &ids).map_err(|e| e.to_string())
+    describe::properties::summary(&conn, &ids, describe::language(&state.prefs))
+        .map_err(|e| e.to_string())
+}
+
+/// The language question's numbers: images that have an English description
+/// and no German one, and the hours when the model has a rate. Nothing to ask
+/// when `missing` is 0.
+#[tauri::command]
+fn describe_language_info(state: State<'_, AppState>) -> Result<describe::LanguageInfo, String> {
+    let conn = state.db.0.lock().unwrap();
+    describe::language_info(&state.prefs, &conn).map_err(|e| e.to_string())
+}
+
+/// The answer to the language question: `all` translates every described
+/// image (and starts the pass), else only images described from now on.
+#[tauri::command]
+fn describe_translate(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+    all: bool,
+) -> Result<usize, String> {
+    describe::answer_language(&app, &prefs, &state, all)
 }
 
 /// The first-run question's count and hours; `None` when it shouldn't be asked.
@@ -916,7 +942,8 @@ fn get_image_details(
                 .optional()
                 .map_err(|e| e.to_string())?;
             details.description =
-                describe::properties::details(&conn, &id).map_err(|e| e.to_string())?;
+                describe::properties::details(&conn, &id, describe::language(&state.prefs))
+                    .map_err(|e| e.to_string())?;
             details.title = display_title(
                 details.generation.as_ref().map(|g| g.prompt.as_str()),
                 &details.original_filename,
@@ -1754,6 +1781,10 @@ pub fn run() {
                     let prefs = prefs.clone();
                     Arc::new(move || describe::embedding_model(&prefs))
                 },
+                {
+                    let (prefs, db) = (prefs.clone(), db.clone());
+                    Arc::new(move || describe::translation(&prefs, &db))
+                },
             ));
             app.manage(prefs.clone());
             describe::schedule(app.handle());
@@ -1785,6 +1816,8 @@ pub fn run() {
             describe_models,
             describe_embedding_models,
             describe_start,
+            describe_language_info,
+            describe_translate,
             describe_pause,
             describe_resume,
             describe_status,

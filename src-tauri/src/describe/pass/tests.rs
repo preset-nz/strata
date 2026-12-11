@@ -3,15 +3,18 @@
 
 use super::*;
 use crate::describe::prompt::Described;
-use crate::ingest::stages::description::{write_described, write_failed, UNREADABLE};
+use crate::ingest::stages::description::{
+    write_described, write_described_in, write_failed, write_failed_in, STAGE_VERSION_DE,
+    UNREADABLE,
+};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Handler = Arc<dyn Fn(&str) -> (u16, String) + Send + Sync>;
 
-/// Serves `handler`'s answer to every request, by request line, and records
-/// the request lines. Reads each request whole, as agent-kit's `serve_each`
+/// Serves `handler`'s answer to every request, by the whole request (its
+/// first line is the request line), and records them. Reads each request whole, as agent-kit's `serve_each`
 /// does: answering early resets the connection under a large image upload.
 fn serve(listener: TcpListener, handler: Handler) -> (String, Arc<Mutex<Vec<String>>>) {
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -42,9 +45,8 @@ fn serve(listener: TcpListener, handler: Handler) -> (String, Arc<Mutex<Vec<Stri
                 }
             }
             let text = String::from_utf8_lossy(&got).to_string();
-            let line = text.lines().next().unwrap_or_default().to_string();
             log.lock().unwrap().push(text.clone());
-            let (status, body) = handler(&line);
+            let (status, body) = handler(&text);
             let _ = write!(
                 conn,
                 "HTTP/1.1 {status} X\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -94,6 +96,7 @@ fn fixture(n: usize) -> Fixture {
             control: Arc::new(Control::default()),
             heavy: HeavyJob::default(),
             embedding_model: Arc::new(String::new),
+            translate: Arc::new(Translate::default),
             timing: Timing {
                 retry: Duration::from_millis(100),
                 budget: Duration::from_secs(5),
@@ -460,11 +463,19 @@ fn pending_takes_only_plain_images_without_a_current_description() {
             .collect();
         assert_eq!(ids, [id(0), id(5)]);
         // By id, a Draw Things image and a failure are taken; a current one only again.
-        assert!(asked_for(&conn, &id(1), false).unwrap().is_some());
-        assert!(asked_for(&conn, &id(4), false).unwrap().is_some());
+        assert!(asked_for(&conn, &id(1), false, &Translate::default())
+            .unwrap()
+            .is_some());
+        assert!(asked_for(&conn, &id(4), false, &Translate::default())
+            .unwrap()
+            .is_some());
         write_described(&conn, &id(0), "m", &described("new")).unwrap();
-        assert!(asked_for(&conn, &id(0), false).unwrap().is_none());
-        assert!(asked_for(&conn, &id(0), true).unwrap().is_some());
+        assert!(asked_for(&conn, &id(0), false, &Translate::default())
+            .unwrap()
+            .is_none());
+        assert!(asked_for(&conn, &id(0), true, &Translate::default())
+            .unwrap()
+            .is_some());
     }
 }
 
@@ -692,4 +703,399 @@ fn a_server_that_cannot_embed_never_fails_the_description() {
         .query_row("SELECT COUNT(*) FROM description_vec", [], |r| r.get(0))
         .unwrap();
     assert_eq!(vectors, 0);
+}
+
+// ---- Deutsch (story 06) ----------------------------------------------------
+
+const DESCRIPTION_DE: &str = "Zwei Delfine in der Nähe eines Fischerboots.";
+const TAGS_DE: &str = r#"{"dolphins":"delfine","boat":"boot","sea":"meer"}"#;
+
+/// What a request is: the vision call, the description's translation or the
+/// tag map, told apart by the prompt in its body.
+fn is_vision(request: &str) -> bool {
+    is_chat(request) && request.contains("data:image/jpeg")
+}
+
+fn is_translation(request: &str) -> bool {
+    is_chat(request) && request.contains("Translate this photo catalogue description")
+}
+
+fn is_tag_map(request: &str) -> bool {
+    is_chat(request) && request.contains("mapping each English tag")
+}
+
+/// A model server that describes, translates and maps tags, and embeds.
+fn german_server(request: &str) -> (u16, String) {
+    if is_vision(request) {
+        (200, chat(GOOD))
+    } else if is_translation(request) {
+        (200, chat(DESCRIPTION_DE))
+    } else if is_tag_map(request) {
+        (200, chat(TAGS_DE))
+    } else {
+        embeddings(request)
+    }
+}
+
+fn calls(seen: &Mutex<Vec<String>>, of: fn(&str) -> bool) -> usize {
+    seen.lock().unwrap().iter().filter(|r| of(r)).count()
+}
+
+fn german_on(f: &mut Fixture, since: Option<DateTime<Utc>>) {
+    Arc::get_mut(&mut f.pass).unwrap().translate = Arc::new(move || Translate { on: true, since });
+}
+
+/// A row of one language: status, description, tags, kind, error.
+type LanguageRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+fn row_in(db: &Db, image: &str, language: &str) -> Option<LanguageRow> {
+    db.0.lock()
+        .unwrap()
+        .query_row(
+            "SELECT status, description, tags, kind, error FROM image_description
+              WHERE image_id = ? AND language = ?",
+            params![image, language],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .unwrap()
+}
+
+#[test]
+fn with_deutsch_an_image_gets_both_rows_in_three_calls_and_is_found_in_both() {
+    let mut f = fixture(1);
+    german_on(&mut f, None);
+    Arc::get_mut(&mut f.pass).unwrap().embedding_model = Arc::new(|| "qwen3-embedding".into());
+    let (base, seen) = serve(bind(), Arc::new(german_server));
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!(
+        (last.done, last.total, last.failed),
+        (1, 1, 0),
+        "an image, not a call"
+    );
+    assert_eq!(calls(&seen, is_vision), 1);
+    assert_eq!(calls(&seen, is_translation), 1);
+    assert_eq!(calls(&seen, is_tag_map), 1);
+
+    let en = row_in(&f.pass.db, &id(0), "en").unwrap();
+    assert_eq!(en.0, "ok");
+    assert_eq!(en.1.as_deref(), Some("Two dolphins near a fishing boat."));
+    let de = row_in(&f.pass.db, &id(0), "de").unwrap();
+    assert_eq!(de.0, "ok");
+    assert_eq!(de.1.as_deref(), Some(DESCRIPTION_DE));
+    assert_eq!(de.2.as_deref(), Some(r#"["delfine","boot","meer"]"#));
+    assert_eq!(de.3, en.3, "the kind is copied");
+    let version: String = f
+        .pass
+        .db
+        .0
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT stage_version FROM image_description WHERE image_id = ? AND language = 'de'",
+            params![id(0)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(version, "description-de-v1");
+
+    // Both languages are searchable: German and English words, tags and text.
+    assert_eq!(found(&f.pass.db, "fishing"), 1);
+    assert_eq!(found(&f.pass.db, "dolphins"), 1);
+    assert_eq!(found(&f.pass.db, "fischerboots"), 1);
+    assert_eq!(found(&f.pass.db, "keywords:delfine"), 1);
+    assert_eq!(found(&f.pass.db, "keywords:dolphins"), 1);
+
+    // One vector per image, made once from both languages.
+    assert_eq!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.starts_with("POST /v1/embeddings"))
+            .count(),
+        1
+    );
+    let sent = seen.lock().unwrap().join("\n");
+    assert!(sent.contains("Fischerboots") && sent.contains("fishing boat"));
+}
+
+#[test]
+fn with_english_set_no_german_is_written() {
+    let f = fixture(1);
+    let (base, seen) = serve(bind(), Arc::new(german_server));
+    wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert!(row_in(&f.pass.db, &id(0), "de").is_none());
+    assert_eq!(calls(&seen, is_translation) + calls(&seen, is_tag_map), 0);
+}
+
+#[test]
+fn a_bad_german_description_twice_fails_the_german_row_and_keeps_the_english_one() {
+    let mut f = fixture(1);
+    german_on(&mut f, None);
+    let (base, seen) = serve(
+        bind(),
+        Arc::new(|r| {
+            if is_translation(r) {
+                (200, chat("  "))
+            } else {
+                german_server(r)
+            }
+        }),
+    );
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!((last.done, last.failed), (1, 1), "it counts as failed");
+    assert_eq!(row_in(&f.pass.db, &id(0), "en").unwrap().0, "ok");
+    let de = row_in(&f.pass.db, &id(0), "de").unwrap();
+    assert_eq!(
+        (de.0.as_str(), de.4.as_deref()),
+        ("failed", Some(UNREADABLE))
+    );
+    assert_eq!(calls(&seen, is_translation), 2, "asked once more");
+    assert_eq!(calls(&seen, is_tag_map), 0);
+    assert_eq!(found(&f.pass.db, "fishing"), 1, "English stays searchable");
+}
+
+#[test]
+fn a_tag_map_that_is_not_json_is_asked_again_then_fails() {
+    let mut f = fixture(1);
+    german_on(&mut f, None);
+    let (base, seen) = serve(
+        bind(),
+        Arc::new(|r| {
+            if is_tag_map(r) {
+                (200, chat("delfine, boot"))
+            } else {
+                german_server(r)
+            }
+        }),
+    );
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!(last.failed, 1);
+    assert_eq!(calls(&seen, is_tag_map), 2);
+    assert_eq!(row_in(&f.pass.db, &id(0), "de").unwrap().0, "failed");
+    assert_eq!(row_in(&f.pass.db, &id(0), "en").unwrap().0, "ok");
+}
+
+#[test]
+fn an_edited_german_description_survives_a_rerun() {
+    let mut f = fixture(1);
+    german_on(&mut f, None);
+    let (base, _) = serve(bind(), Arc::new(german_server));
+    wait(&start(&f, &base), |p| p.state == State::Idle);
+    {
+        let conn = f.pass.db.0.lock().unwrap();
+        crate::describe::edit::change(
+            &conn,
+            &id(0),
+            "de",
+            &crate::describe::edit::Edit::Description("Meine Fassung.".into()),
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+    }
+    let mut http = Http::new(&client::Settings {
+        base_url: base,
+        model: "qwen3-vl-8b".into(),
+        ..client::Settings::default()
+    });
+    let cfg = Config {
+        model: "qwen3-vl-8b".into(),
+        budget: Duration::from_secs(5),
+    };
+    let done = crate::describe::translate::run(
+        &mut http,
+        &cfg,
+        &f.pass.db,
+        &id(0),
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(done, Outcome::Described);
+    let de = row_in(&f.pass.db, &id(0), "de").unwrap();
+    assert_eq!(de.1.as_deref(), Some("Meine Fassung."));
+    assert_eq!(de.2.as_deref(), Some(r#"["delfine","boot","meer"]"#));
+    assert_eq!(
+        row_in(&f.pass.db, &id(0), "en").unwrap().1.as_deref(),
+        Some("Two dolphins near a fishing boat."),
+        "the edit went to the German row only"
+    );
+}
+
+#[test]
+fn german_is_wanted_from_the_moment_of_the_answer_on() {
+    let f = fixture(5);
+    let conn = f.pass.db.0.lock().unwrap();
+    for i in 0..5 {
+        write_described(&conn, &id(i), "m", &described("x")).unwrap();
+    }
+    let long_ago = Utc::now() - chrono::Duration::days(30);
+    conn.execute(
+        "UPDATE image_description SET ran_at = ? WHERE image_id = ?",
+        params![long_ago, id(0)],
+    )
+    .unwrap();
+    // 3 has a German row; 4's German failed, which is not pending either.
+    write_described_in(&conn, &id(3), "de", STAGE_VERSION_DE, "m", &described("y")).unwrap();
+    write_failed_in(&conn, &id(4), "de", STAGE_VERSION_DE, "m", UNREADABLE).unwrap();
+    let ids = |since| -> Vec<String> {
+        pending_german(&conn, since)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.image_id)
+            .collect()
+    };
+    let yesterday = Utc::now() - chrono::Duration::days(1);
+    assert_eq!(
+        ids(Some(yesterday)),
+        [id(1), id(2)],
+        "Only New Images leaves 0 alone"
+    );
+    assert_eq!(
+        ids(Some(DateTime::UNIX_EPOCH)),
+        [id(0), id(1), id(2)],
+        "Describe takes all"
+    );
+    assert_eq!(ids(None), [id(0), id(1), id(2)]);
+    // An out-of-date German row is wanted again.
+    conn.execute(
+        "UPDATE image_description SET stage_version = 'description-de-v0' WHERE image_id = ? AND language = 'de'",
+        params![id(3)],
+    )
+    .unwrap();
+    assert_eq!(ids(None), [id(0), id(1), id(2), id(3)]);
+    // By id: a failed German row is asked for again, a current one is not,
+    // and Only New Images still leaves an older image alone.
+    let on = Translate {
+        on: true,
+        since: Some(yesterday),
+    };
+    assert!(asked_for(&conn, &id(4), false, &on).unwrap().is_some());
+    assert!(asked_for(&conn, &id(0), false, &on).unwrap().is_none());
+    assert!(asked_for(&conn, &id(1), false, &on)
+        .unwrap()
+        .is_some_and(|p| !p.english));
+    assert!(asked_for(&conn, &id(1), false, &Translate::default())
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn the_pass_translates_images_that_are_already_described_and_only_those_from_since() {
+    let mut f = fixture(3);
+    {
+        let conn = f.pass.db.0.lock().unwrap();
+        for i in 0..3 {
+            write_described(&conn, &id(i), "m", &described("x")).unwrap();
+        }
+        conn.execute(
+            "UPDATE image_description SET ran_at = ? WHERE image_id = ?",
+            params![Utc::now() - chrono::Duration::days(30), id(0)],
+        )
+        .unwrap();
+    }
+    german_on(&mut f, Some(Utc::now() - chrono::Duration::days(1)));
+    let (base, seen) = serve(bind(), Arc::new(german_server));
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!((last.done, last.total, last.failed), (2, 2, 0));
+    assert_eq!(calls(&seen, is_vision), 0, "no image is sent again");
+    assert_eq!(calls(&seen, is_translation), 2);
+    assert!(
+        row_in(&f.pass.db, &id(0), "de").is_none(),
+        "older than the answer"
+    );
+    assert_eq!(
+        row_in(&f.pass.db, &id(1), "de").unwrap().1.as_deref(),
+        Some(DESCRIPTION_DE)
+    );
+    assert_eq!(row_in(&f.pass.db, &id(2), "de").unwrap().0, "ok");
+    assert_eq!(
+        found(&f.pass.db, "fischerboots"),
+        2,
+        "the German text is indexed"
+    );
+    // The stub maps no entry for "xtag": the English tag stays.
+    assert_eq!(
+        row_in(&f.pass.db, &id(1), "de").unwrap().2.as_deref(),
+        Some(r#"["xtag"]"#)
+    );
+}
+
+#[test]
+fn german_comes_after_the_english_of_the_same_image_and_never_twice() {
+    let mut f = fixture(2);
+    // 0 has a stale English row, so it is in both lists.
+    {
+        let conn = f.pass.db.0.lock().unwrap();
+        write_described(&conn, &id(0), "m", &described("old")).unwrap();
+        conn.execute(
+            "UPDATE image_description SET stage_version = 'description-v0' WHERE image_id = ?",
+            params![id(0)],
+        )
+        .unwrap();
+    }
+    german_on(&mut f, None);
+    let (base, seen) = serve(bind(), Arc::new(german_server));
+    let last = wait(&start(&f, &base), |p| p.state == State::Idle);
+    assert_eq!((last.done, last.total), (2, 2));
+    assert_eq!(calls(&seen, is_vision), 2);
+    assert_eq!(calls(&seen, is_translation), 2);
+}
+
+#[test]
+fn the_kept_rate_is_the_vision_call_alone() {
+    let mut e = Estimate::new(None);
+    for _ in 0..10 {
+        e.note_vision(1000);
+        e.push(3000, 5);
+    }
+    assert_eq!(e.rate(), Some((1000, 10)));
+    assert_eq!(
+        e.seconds_left(),
+        Some(15),
+        "the time left is of the whole image"
+    );
+}
+
+#[test]
+fn the_switch_question_counts_what_is_missing_and_times_it_three_calls_over() {
+    use crate::preferences::{DESCRIBE_LANGUAGE, DESCRIBE_MODEL};
+    let f = fixture(5);
+    let prefs = prefs_in(&f.dir);
+    let ask = || crate::describe::language_info(&prefs, &f.pass.db.0.lock().unwrap()).unwrap();
+    assert_eq!(ask().missing, 0, "nothing is described yet");
+    {
+        let conn = f.pass.db.0.lock().unwrap();
+        for i in 0..4 {
+            write_described(&conn, &id(i), "m", &described("x")).unwrap();
+        }
+        write_described_in(&conn, &id(3), "de", STAGE_VERSION_DE, "m", &described("y")).unwrap();
+    }
+    // 3 described images lack German; no model, so no hours.
+    assert_eq!(
+        ask(),
+        crate::describe::LanguageInfo {
+            missing: 3,
+            seconds: None
+        }
+    );
+    prefs.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+    assert_eq!(ask().seconds, None, "no kept rate yet");
+    keep_rate(&f.pass.db.0.lock().unwrap(), "qwen3-vl-8b", 2000, 10).unwrap();
+    // 3 images x 2 s x 3 calls.
+    assert_eq!(ask().seconds, Some(18));
+    // The first-run question quotes the same factor once Deutsch is set.
+    let first = || {
+        crate::describe::first_run(&prefs, &f.pass.db.0.lock().unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(first().seconds, Some(2)); // one image waits (4 is undescribed): 2 s
+    prefs.set(DESCRIBE_LANGUAGE, "de").unwrap();
+    assert_eq!(first().seconds, Some(6));
 }

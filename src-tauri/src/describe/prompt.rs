@@ -19,6 +19,25 @@ objects, animals, people (by role, never by name), place, season, activity, text
 \"kind\": \"<one of: photo, screenshot, document, illustration, render>\"}\n\
 Name only what you can see. Write in English.";
 
+/// The German description, from the English one: the proof of concept's
+/// route C (describe.md, 2026-12-09), asked for as plain text. The English
+/// description follows the prompt.
+pub const TRANSLATE_PROMPT: &str = "Translate this photo catalogue description from English into natural German, \
+as a German native speaker would write it. Use common everyday words, never invented compounds; \
+if unsure of a word, choose a more general common one. Keep names, brands and text that appears \
+in the photo exactly as they are. Answer with the German text only: no quotation marks, no notes.\n\n";
+
+/// The German tags, from the English ones: route D, an English-to-German map
+/// with one entry per tag. The tags, as a JSON array, follow the prompt.
+pub const TAG_MAP_PROMPT: &str =
+    "Give the German word a German speaker would type into a photo search for each English \
+search tag below. Use common everyday German, lowercase, one or two words; never leave \
+an English word unless it is a name, brand or text printed in the photo. Answer with a \
+JSON object only, mapping each English tag to its German tag: {\"<english>\": \"<deutsch>\"}\n\n";
+
+/// A translation is about 150 tokens; room for the tags' map too.
+pub const TRANSLATE_MAX_TOKENS: u32 = 400;
+
 /// A description is about 90 tokens; 300 leaves room and stops a runaway
 /// tag list early.
 pub const MAX_TOKENS: u32 = 300;
@@ -95,7 +114,7 @@ pub fn parse(reply: &str, finish: Option<&str>) -> Result<Described, ParseError>
 }
 
 /// The text inside a Markdown code fence, or the text as it is.
-fn strip_fence(text: &str) -> &str {
+pub fn strip_fence(text: &str) -> &str {
     let Some(rest) = text.strip_prefix("```") else {
         return text;
     };

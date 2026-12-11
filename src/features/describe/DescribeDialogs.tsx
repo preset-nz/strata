@@ -5,14 +5,16 @@ import {
   usePreferences,
 } from "@preset.nz/preferences"
 import { ConfirmDialog } from "@preset.nz/ux-kit"
+import { useQueryClient } from "@tanstack/react-query"
 import { invoke } from "@tauri-apps/api/core"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { againText, embedText, firstRunText } from "./format"
-import { AUTO, EMBEDDING_MODEL, MODEL } from "./prefs"
+import { againText, embedText, firstRunText, languageText } from "./format"
+import { AUTO, EMBEDDING_MODEL, LANGUAGE, MODEL } from "./prefs"
 
 type FirstRun = { pending: number; seconds?: number }
 type EmbedStatus = { model: string; pending: number }
 type Again = { ids: string[]; described: number }
+type LanguageInfo = { missing: number; seconds?: number }
 
 const start = (ids: string[] | null, again: boolean) =>
   invoke<number>("describe_start", { ids, again }).catch((e) =>
@@ -20,9 +22,9 @@ const start = (ids: string[] | null, again: boolean) =>
   )
 
 /**
- * Image ▸ Describe and the two questions around it (describe-ux.md):
- * the first-run question when a model is first set, and the question before
- * describing images again. `run` is the menu command's handler; `dialogs`
+ * Image ▸ Describe and the questions around it (describe-ux.md): the
+ * first-run question when a model is first set, the question before
+ * describing images again, and the language question when Deutsch is picked. `run` is the menu command's handler; `dialogs`
  * goes anywhere in the tree.
  */
 export function useDescribeFlow(selectedImages: string[]) {
@@ -80,8 +82,58 @@ export function useDescribeFlow(selectedImages: string[]) {
       .catch((e) => console.error("describe_embed_status failed:", e))
   }, [searchModel, loaded])
 
+  // The language question: Language going from English to Deutsch while
+  // described images lack German. The answer is kept in Rust, and the pass
+  // reads it before each image.
+  const language = usePreference<string>(LANGUAGE, "").trim()
+  const queryClient = useQueryClient()
+  const [switched, setSwitched] = useState<LanguageInfo | null>(null)
+  const lastLanguage = useRef<string | null>(null)
+  const answered = useRef(false)
+  useEffect(() => {
+    if (!loaded) return
+    const before = lastLanguage.current
+    lastLanguage.current = language
+    if (before === null || before === language) return
+    // Properties shows the row of the language set now.
+    void queryClient.invalidateQueries({ queryKey: ["image-details"] })
+    void queryClient.invalidateQueries({ queryKey: ["describe-summary"] })
+    if (language !== "de") return
+    invoke<LanguageInfo>("describe_language_info")
+      .then((info) => {
+        if (info.missing === 0) return
+        answered.current = false
+        setSwitched(info)
+      })
+      .catch((e) => console.error("describe_language_info failed:", e))
+  }, [language, loaded, queryClient])
+
   const dialogs = (
     <>
+      <ConfirmDialog
+        open={switched !== null}
+        onOpenChange={(open) => {
+          if (open || !switched) return
+          setSwitched(null)
+          // Escape and the backdrop mean Only New Images, as in the dialog below.
+          if (!answered.current) {
+            void invoke("describe_translate", { all: false }).catch((e) =>
+              console.error("describe_translate failed:", e)
+            )
+          }
+        }}
+        title="Describe in Deutsch?"
+        confirmLabel="Describe"
+        cancelLabel="Only New Images"
+        onConfirm={async () => {
+          answered.current = true
+          await invoke("describe_translate", { all: true }).catch((e) =>
+            console.error("describe_translate failed:", e)
+          )
+        }}
+      >
+        {switched ? languageText(switched.missing, switched.seconds) : null}
+      </ConfirmDialog>
       <ConfirmDialog
         open={embed !== null}
         onOpenChange={(open) => {

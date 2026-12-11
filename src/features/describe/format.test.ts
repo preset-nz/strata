@@ -7,6 +7,7 @@ import {
   embedText,
   firstRunText,
   IDLE,
+  languageText,
   timeLeftText,
 } from "./format"
 
@@ -118,6 +119,19 @@ describe("the questions", () => {
     )
     expect(againText(1)).toBe(
       "1 of these is already described. Describe it again?"
+    )
+  })
+})
+
+describe("languageText", () => {
+  it("asks with the count, and the hours once they are known", () => {
+    expect(languageText(8412)).toBe("Describe 8,412 images in Deutsch too?")
+    expect(languageText(8412, 17 * 3600)).toBe(
+      "Describe 8,412 images in Deutsch too? About 17 h."
+    )
+    expect(languageText(1)).toBe("Describe 1 image in Deutsch too?")
+    expect(languageText(30, 120)).toBe(
+      "Describe 30 images in Deutsch too? A few minutes."
     )
   })
 })

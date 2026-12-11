@@ -332,6 +332,18 @@ const MIGRATIONS: &[(i64, &str)] = &[
     );
     "#,
     ),
+    // v10 — Describe's own state (`describe::translation`): small values the
+    // app keeps for itself that are not settings, such as the moment the
+    // language question was answered.
+    (
+        10,
+        r#"
+    CREATE TABLE describe_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    "#,
+    ),
 ];
 
 fn apply_migrations(conn: &Connection) -> Result<()> {

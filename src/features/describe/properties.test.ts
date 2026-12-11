@@ -10,6 +10,7 @@ import {
 } from "./properties"
 
 const ok: DescriptionDetails = {
+  language: "en",
   state: "ok",
   kind: "photo",
   text: "a dog",

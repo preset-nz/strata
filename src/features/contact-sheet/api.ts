@@ -30,6 +30,8 @@ export type GenerationDetails = {
 
 /** What the describing model wrote, or why it couldn't. */
 export type DescriptionDetails = {
+  /** The language of the row shown: the one set in Settings, else English. */
+  language: "en" | "de"
   state: "ok" | "failed"
   kind: string | null
   text: string | null

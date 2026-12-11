@@ -10,6 +10,7 @@ pub mod edit;
 pub mod pass;
 pub mod prompt;
 pub mod properties;
+pub mod translate;
 pub mod vector;
 
 use std::sync::Arc;
@@ -59,7 +60,6 @@ pub struct DescribeSettings {
     /// Server, key and model, in the form the agent kit's client takes.
     pub client: client::Settings,
     pub embedding_model: String,
-    #[allow(dead_code)] // first read by story 06 (Deutsch)
     pub language: Language,
 }
 
@@ -127,9 +127,114 @@ pub fn first_run(
     if pending == 0 {
         return Ok(None);
     }
-    let seconds =
-        pass::kept_rate(conn, &s.client.model)?.map(|ms| (ms * pending as u64).div_ceil(1000));
+    // With Deutsch set the rate (the vision call) is multiplied by the calls
+    // an image takes.
+    let calls = if s.language == Language::German {
+        pass::CALLS_WITH_GERMAN
+    } else {
+        1
+    };
+    let seconds = pass::kept_rate(conn, &s.client.model)?
+        .map(|ms| (ms * calls * pending as u64).div_ceil(1000));
     Ok(Some(FirstRun { pending, seconds }))
+}
+
+/// The language Properties and the pass use now; English until a model is set.
+pub fn language(prefs: &Preferences) -> Language {
+    settings(prefs).map_or(Language::English, |s| s.language)
+}
+
+/// Whether the pass writes German now, and from when. Read by the pass
+/// before each image, so the setting applies at once.
+pub fn translation(prefs: &Preferences, db: &Db) -> pass::Translate {
+    pass::Translate {
+        on: language(prefs) == Language::German,
+        since: since(&db.0.lock().unwrap()),
+    }
+}
+
+/// The key in `describe_state` that holds the answer to the language question.
+const TRANSLATE_SINCE: &str = "translate_since";
+
+/// When the language question was answered, kept in the library's
+/// `describe_state`; missing or unreadable means no limit.
+fn since(conn: &rusqlite::Connection) -> Option<chrono::DateTime<chrono::Utc>> {
+    let text: String = conn
+        .query_row(
+            "SELECT value FROM describe_state WHERE key = ?",
+            [TRANSLATE_SINCE],
+            |r| r.get(0),
+        )
+        .ok()?;
+    chrono::DateTime::parse_from_rfc3339(text.trim())
+        .ok()
+        .map(|d| d.with_timezone(&chrono::Utc))
+}
+
+/// The language question's numbers: how many images already have an English
+/// description and no German one, and how long the model would need.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LanguageInfo {
+    pub missing: usize,
+    /// `missing` times the model's kept rate times `CALLS_WITH_GERMAN`; absent
+    /// when the model has no rate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u64>,
+}
+
+/// The question "Describe N images in Deutsch too?": what Describe would
+/// translate (no limit by time). Hours only when a model is set and has a
+/// kept rate.
+pub fn language_info(
+    prefs: &Preferences,
+    conn: &rusqlite::Connection,
+) -> anyhow::Result<LanguageInfo> {
+    let missing = pass::pending_german(conn, None)?.len();
+    let seconds = match settings(prefs) {
+        Some(s) => pass::kept_rate(conn, &s.client.model)?
+            .map(|ms| (ms * pass::CALLS_WITH_GERMAN * missing as u64).div_ceil(1000)),
+        None => None,
+    };
+    Ok(LanguageInfo { missing, seconds })
+}
+
+/// Keeps the answer: German from the epoch (every described image) or from
+/// now (images described from now on).
+fn record_answer(conn: &rusqlite::Connection, all: bool) -> Result<(), String> {
+    let since = if all {
+        chrono::DateTime::UNIX_EPOCH
+    } else {
+        chrono::Utc::now()
+    };
+    conn.execute(
+        "INSERT INTO describe_state (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![TRANSLATE_SINCE, since.to_rfc3339()],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// The answer to the language question. Describe (`all`) translates every
+/// described image and starts the pass; Only New Images leaves the existing
+/// ones and translates what is described from now on. Returns how many
+/// images the pass takes on.
+pub fn answer_language(
+    app: &AppHandle,
+    prefs: &Preferences,
+    state: &DescribeState,
+    all: bool,
+) -> Result<usize, String> {
+    record_answer(&state.db().0.lock().unwrap(), all)?;
+    if !all || settings(prefs).is_none() {
+        return Ok(0);
+    }
+    let n = pass::pending_german(&state.db().0.lock().unwrap(), None)
+        .map_err(|e| e.to_string())?
+        .len();
+    let start = state.control().enqueue(Vec::new(), false);
+    spawn(app, start);
+    Ok(n)
 }
 
 /// The describing pass's state, managed by Tauri. One pass at a time.
@@ -145,12 +250,14 @@ impl DescribeState {
         store: StoreRoot,
         heavy: HeavyJob,
         embedding_model: pass::ModelNow,
+        translate: pass::TranslateNow,
     ) -> Self {
         Self {
             pass: Arc::new(Pass {
                 db,
                 store,
                 embedding_model,
+                translate,
                 control: Arc::new(Control::default()),
                 heavy,
                 timing: Timing::default(),
@@ -283,6 +390,43 @@ mod tests {
         assert_eq!(s.language, Language::German);
         p.set(DESCRIBE_BASE_URL, "").unwrap();
         assert!(settings(&p).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn german_is_on_with_deutsch_and_from_the_recorded_answer() {
+        let (p, dir) = prefs();
+        let db = Db::open(&dir.join("catalog.sqlite")).unwrap();
+        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+        assert_eq!(
+            translation(&p, &db),
+            pass::Translate {
+                on: false,
+                since: None
+            }
+        );
+        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
+        assert_eq!(
+            translation(&p, &db),
+            pass::Translate {
+                on: true,
+                since: None
+            }
+        );
+        record_answer(&db.0.lock().unwrap(), true).unwrap();
+        assert_eq!(
+            translation(&p, &db).since,
+            Some(chrono::DateTime::UNIX_EPOCH)
+        );
+        record_answer(&db.0.lock().unwrap(), false).unwrap();
+        let since = translation(&p, &db).since.unwrap();
+        assert!(chrono::Utc::now() - since < chrono::Duration::seconds(5));
+        p.set(DESCRIBE_LANGUAGE, "en").unwrap();
+        assert!(
+            !translation(&p, &db).on,
+            "back to English stops translating"
+        );
+        assert_eq!(language(&p), Language::English);
         std::fs::remove_dir_all(dir).ok();
     }
 

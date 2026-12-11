@@ -126,3 +126,16 @@ export function embedText(pending: number, model: string): string {
   const n = `${count(pending)} ${pending === 1 ? "description" : "descriptions"}`
   return `Embed ${n} with ${model}? Until then, search finds words only.`
 }
+
+/**
+ * The language question's text: how many described images lack German, and
+ * the hours when the model has a kept rate (seconds already counts the calls
+ * of each image).
+ */
+export function languageText(missing: number, seconds?: number): string {
+  const n = `${count(missing)} ${missing === 1 ? "image" : "images"}`
+  const question = `Describe ${n} in Deutsch too?`
+  if (seconds === undefined) return question
+  const time = timeLeftText(seconds)
+  return `${question} ${time.charAt(0).toUpperCase()}${time.slice(1)}.`
+}

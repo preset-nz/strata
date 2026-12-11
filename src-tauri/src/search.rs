@@ -272,6 +272,46 @@ mod tests {
     }
 
     #[test]
+    fn an_image_is_found_by_its_german_words_and_by_its_english_ones() {
+        use crate::describe::prompt::Described;
+        use crate::ingest::stages::description::{
+            write_described, write_described_in, STAGE_VERSION_DE,
+        };
+
+        let dir = std::env::temp_dir().join(format!("strata-search-de-{}", uuid::Uuid::new_v4()));
+        let db = crate::db::Db::open(&dir.join("catalog.sqlite")).unwrap();
+        let conn = db.0.lock().unwrap();
+        conn.execute(
+            "INSERT INTO images (id, content_hash, store_path, original_filename, original_path, byte_size, mime, imported_at, ingest_batch_id)
+             VALUES ('a', 'ha', 'x', 'img.jpg', '/in', 1, 'image/jpeg', '2026-12-11T00:00:00Z', 'b')",
+            [],
+        )
+        .unwrap();
+        let en = Described {
+            description: "a dog on a beach".into(),
+            tags: vec!["dog".into(), "sand".into()],
+            kind: "photo".into(),
+        };
+        write_described(&conn, "a", "m", &en).unwrap();
+        assert!(
+            word_hits(&conn, "hund").unwrap().is_empty(),
+            "no German yet"
+        );
+        let de = Described {
+            description: "ein Hund am Strand".into(),
+            tags: vec!["hund".into(), "sand".into()],
+            kind: "photo".into(),
+        };
+        write_described_in(&conn, "a", "de", STAGE_VERSION_DE, "m", &de).unwrap();
+        for typed in ["hund", "strand", "Hund am", "dog", "beach", "sand"] {
+            assert_eq!(word_hits(&conn, typed).unwrap(), ["a"], "{typed}");
+        }
+        assert!(word_hits(&conn, "katze").unwrap().is_empty());
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn filenames_lose_the_seed() {
         assert_eq!(
             filename_words("lichen_colony__wet_bark_2736034274(1).png"),

@@ -19,19 +19,27 @@ use crate::store::StoreRoot;
 
 pub const STAGE_VERSION: &str = "description-v1";
 
+/// The German row: the English description and tags, translated
+/// (`describe::translate`). Its own version, so a better translation prompt
+/// can mark the old rows out of date without touching the English ones.
+pub const STAGE_VERSION_DE: &str = "description-de-v1";
+
+/// The language row the model describes in.
+pub const LANGUAGE_DE: &str = "de";
+
 /// The thumbnail sent, the one place it is set: 512 to start (handover,
 /// 2026-12-11), to be measured against 1024 on a few hundred images.
 pub const THUMB_SIZE: u32 = 512;
 
-/// This story describes in English only; Deutsch is story 06.
+/// The model always describes in English; Deutsch is a translation of it.
 pub const LANGUAGE: &str = "en";
 
 /// The proof of concept's seed. Results are deterministic (family rule).
-const SEED: u64 = 7;
+pub(crate) const SEED: u64 = 7;
 
 /// Greedy sampling: temperature 0, nothing cut from the top. Not
 /// `Sampling::default()`, which is 0.7.
-const PRESET: Preset = Preset {
+pub(crate) const PRESET: Preset = Preset {
     temperature: 0.0,
     top_p: 1.0,
     top_k: 1,
@@ -41,7 +49,7 @@ const PRESET: Preset = Preset {
 
 /// What a failed row says, one line for Properties.
 pub const UNREADABLE: &str = "The model's answer wasn't readable";
-const TOO_SLOW: &str = "The model took too long to answer";
+pub(crate) const TOO_SLOW: &str = "The model took too long to answer";
 const NO_THUMBNAIL: &str = "The image's thumbnail is missing";
 
 pub struct Config {
@@ -133,6 +141,18 @@ pub fn write_described(
     model: &str,
     d: &Described,
 ) -> Result<()> {
+    write_described_in(conn, image_id, LANGUAGE, STAGE_VERSION, model, d)
+}
+
+/// `write_described` for one language's row, with that row's stage version.
+pub fn write_described_in(
+    conn: &Connection,
+    image_id: &str,
+    language: &str,
+    stage_version: &str,
+    model: &str,
+    d: &Described,
+) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "INSERT INTO image_description
@@ -149,12 +169,12 @@ pub fn write_described(
              ran_at = excluded.ran_at",
         params![
             image_id,
-            LANGUAGE,
+            language,
             d.description,
             serde_json::to_string(&d.tags)?,
             d.kind,
             model,
-            STAGE_VERSION,
+            stage_version,
             Utc::now(),
         ],
     )?;
@@ -167,6 +187,18 @@ pub fn write_described(
 /// already there stays, so a failed re-run never drops an image out of
 /// search.
 pub fn write_failed(conn: &Connection, image_id: &str, model: &str, error: &str) -> Result<()> {
+    write_failed_in(conn, image_id, LANGUAGE, STAGE_VERSION, model, error)
+}
+
+/// `write_failed` for one language's row.
+pub fn write_failed_in(
+    conn: &Connection,
+    image_id: &str,
+    language: &str,
+    stage_version: &str,
+    model: &str,
+    error: &str,
+) -> Result<()> {
     conn.execute(
         "INSERT INTO image_description
              (image_id, language, status, error, model, stage_version, ran_at)
@@ -178,7 +210,7 @@ pub fn write_failed(conn: &Connection, image_id: &str, model: &str, error: &str)
              stage_version = excluded.stage_version,
              ran_at = excluded.ran_at
          WHERE image_description.status <> 'ok'",
-        params![image_id, LANGUAGE, error, model, STAGE_VERSION, Utc::now()],
+        params![image_id, language, error, model, stage_version, Utc::now()],
     )?;
     Ok(())
 }

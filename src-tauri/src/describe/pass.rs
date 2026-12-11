@@ -12,21 +12,27 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use preset_agent_kit::client::{self, Http, Unload};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::db::Db;
-use crate::describe::vector;
+use crate::describe::{translate, vector};
 use crate::ingest::stages::description::{
-    self as stage, Config, Outcome, Stop, LANGUAGE, STAGE_VERSION,
+    self as stage, Config, Outcome, Stop, LANGUAGE, LANGUAGE_DE, STAGE_VERSION, STAGE_VERSION_DE,
 };
 use crate::store::StoreRoot;
 
 /// Emitted after each image and on every change of state. Cumulative, so a
 /// listener that joins late is still right (as `ingest://progress` is).
 pub const PROGRESS_EVENT: &str = "describe://progress";
+
+/// Calls an image costs with Deutsch on: the description, its translation
+/// and the tag map. The kept rate is the first call alone, so the hours the
+/// questions quote are the rate times this (describe-ux.md, The language
+/// switch).
+pub const CALLS_WITH_GERMAN: u64 = 3;
 
 /// Images timed before the time left is worked out, and how often it is
 /// worked out again.
@@ -223,6 +229,20 @@ impl Default for Timing {
 /// The Search model as saved now, read when an image is embedded.
 pub type ModelNow = Arc<dyn Fn() -> String + Send + Sync>;
 
+/// Whether the pass also writes German, read as it is now so a language
+/// picked while the pass runs applies from the next image.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Translate {
+    /// `describe.language` is Deutsch.
+    pub on: bool,
+    /// Only images whose English description is from this moment on get
+    /// German (`describe_state`: Only New Images sets it to the
+    /// moment of the answer, Describe to the epoch). `None` is no limit.
+    pub since: Option<DateTime<Utc>>,
+}
+
+pub type TranslateNow = Arc<dyn Fn() -> Translate + Send + Sync>;
+
 pub struct Pass {
     pub db: Arc<Db>,
     pub store: StoreRoot,
@@ -230,6 +250,7 @@ pub struct Pass {
     pub heavy: HeavyJob,
     pub timing: Timing,
     pub embedding_model: ModelNow,
+    pub translate: TranslateNow,
 }
 
 /// An image waiting for a description.
@@ -237,6 +258,9 @@ pub struct Pass {
 pub struct Pending {
     pub image_id: String,
     pub hash: String,
+    /// The model still has to describe it. False: its English row is
+    /// current and only the German one is wanted.
+    pub english: bool,
 }
 
 /// The library's undescribed images, oldest import first: thumbnail ready,
@@ -260,16 +284,89 @@ pub fn pending(conn: &Connection) -> Result<Vec<Pending>> {
             Ok(Pending {
                 image_id: r.get(0)?,
                 hash: r.get(1)?,
+                english: true,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
 }
 
+/// The SQL both German lookups share: an `ok` English row from `?1` on, and
+/// no current German row. A failed German row is not pending (Try Again asks
+/// for it by id), as with English.
+const GERMAN_WANTED: &str = "i.deleted_at IS NULL
+            AND en.ran_at >= ?1
+            AND (de.image_id IS NULL OR (de.status = 'ok' AND de.stage_version <> ?2))";
+
+/// The images with an English description and no current German one, from
+/// `since` on (`None`: all of them), oldest import first. Which of these
+/// the pass takes is `Translate`; this is what is missing.
+pub fn pending_german(conn: &Connection, since: Option<DateTime<Utc>>) -> Result<Vec<Pending>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT i.id, i.content_hash
+           FROM images i
+           JOIN image_description en
+             ON en.image_id = i.id AND en.language = ?3 AND en.status = 'ok'
+           LEFT JOIN image_description de ON de.image_id = i.id AND de.language = ?4
+          WHERE {GERMAN_WANTED}
+          ORDER BY i.imported_at, i.id"
+    ))?;
+    let rows = stmt
+        .query_map(
+            params![
+                since.unwrap_or(DateTime::UNIX_EPOCH),
+                STAGE_VERSION_DE,
+                LANGUAGE,
+                LANGUAGE_DE
+            ],
+            |r| {
+                Ok(Pending {
+                    image_id: r.get(0)?,
+                    hash: r.get(1)?,
+                    english: false,
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// Whether one image still lacks a German description by the rules of
+/// `pending_german`.
+fn still_pending_german(conn: &Connection, id: &str, since: Option<DateTime<Utc>>) -> Result<bool> {
+    let n: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(*)
+               FROM images i
+               JOIN image_description en
+                 ON en.image_id = i.id AND en.language = ?3 AND en.status = 'ok'
+               LEFT JOIN image_description de ON de.image_id = i.id AND de.language = ?4
+              WHERE i.id = ?5 AND {GERMAN_WANTED}"
+        ),
+        params![
+            since.unwrap_or(DateTime::UNIX_EPOCH),
+            STAGE_VERSION_DE,
+            LANGUAGE,
+            LANGUAGE_DE,
+            id
+        ],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
 /// Whether one image is still pending, by the same rules as `pending`: it
 /// may have been described, deleted or read as Draw Things since the list
 /// was taken.
-fn still_pending(conn: &Connection, id: &str) -> Result<bool> {
+fn still_pending(conn: &Connection, p: &Pending, translate: &Translate) -> Result<bool> {
+    if !p.english {
+        return if translate.on {
+            still_pending_german(conn, &p.image_id, translate.since)
+        } else {
+            Ok(false)
+        };
+    }
+    let id = &p.image_id;
     let n: i64 = conn.query_row(
         "SELECT COUNT(*)
            FROM images i
@@ -289,8 +386,11 @@ fn still_pending(conn: &Connection, id: &str) -> Result<bool> {
 /// The images whose last run failed.
 pub fn failed_ids(conn: &Connection) -> Result<Vec<String>> {
     let ids = conn
-        .prepare("SELECT image_id FROM image_description WHERE language = ? AND status = 'failed'")?
-        .query_map(params![LANGUAGE], |r| r.get(0))?
+        .prepare(
+            "SELECT DISTINCT image_id FROM image_description
+              WHERE status = 'failed' ORDER BY image_id",
+        )?
+        .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(ids)
 }
@@ -327,8 +427,16 @@ pub fn eligible_ids(conn: &Connection) -> Result<Vec<String>> {
 }
 
 /// An image asked for by id, if it still wants describing. Draw Things
-/// images are allowed; a current description only when `again`.
-fn asked_for(conn: &Connection, id: &str, again: bool) -> Result<Option<Pending>> {
+/// images are allowed; a current description only when `again`. With
+/// Deutsch on, an image whose English row is current may still want its
+/// German one, by the same rules as the library's (so Only New Images
+/// leaves an older image alone).
+fn asked_for(
+    conn: &Connection,
+    id: &str,
+    again: bool,
+    translate: &Translate,
+) -> Result<Option<Pending>> {
     let row: Option<(String, Option<String>, Option<String>)> = conn
         .query_row(
             "SELECT i.content_hash, d.status, d.stage_version
@@ -339,13 +447,32 @@ fn asked_for(conn: &Connection, id: &str, again: bool) -> Result<Option<Pending>
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    Ok(row.and_then(|(hash, status, version)| {
-        let current = status.as_deref() == Some("ok") && version.as_deref() == Some(STAGE_VERSION);
-        (again || !current).then(|| Pending {
+    let Some((hash, status, version)) = row else {
+        return Ok(None);
+    };
+    let current = status.as_deref() == Some("ok") && version.as_deref() == Some(STAGE_VERSION);
+    if again || !current {
+        return Ok(Some(Pending {
             image_id: id.to_string(),
             hash,
-        })
-    }))
+            english: true,
+        }));
+    }
+    // Try Again on a failed German row asks for it again.
+    let german_failed: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM image_description
+          WHERE image_id = ? AND language = ? AND status = 'failed'",
+        params![id, LANGUAGE_DE],
+        |r| r.get(0),
+    )?;
+    if translate.on && (german_failed > 0 || still_pending_german(conn, id, translate.since)?) {
+        return Ok(Some(Pending {
+            image_id: id.to_string(),
+            hash,
+            english: false,
+        }));
+    }
+    Ok(None)
 }
 
 /// The kept median time per image of `model`, in ms.
@@ -375,9 +502,14 @@ fn keep_rate(conn: &Connection, model: &str, median_ms: u64, images: usize) -> R
 /// the number doesn't jitter; a kept rate gives one from the start.
 #[derive(Debug, Default)]
 pub struct Estimate {
+    /// The whole time of each image: every call it took.
     durations_ms: Vec<u64>,
+    /// The vision call alone, of the images that had one: what is kept as
+    /// the model's rate, so the hours of a question are that times
+    /// `CALLS_WITH_GERMAN` when Deutsch is on.
+    vision_ms: Vec<u64>,
     seed_ms: Option<u64>,
-    median_ms: Option<u64>,
+    rate_ms: Option<u64>,
     seconds_left: Option<u64>,
 }
 
@@ -396,23 +528,32 @@ impl Estimate {
         }
     }
 
-    /// One image took `ms`; `remaining` are left after it.
-    pub fn push(&mut self, ms: u64, remaining: usize) {
+    /// The vision call of the image about to be pushed took `ms`.
+    pub fn note_vision(&mut self, ms: u64) {
+        self.vision_ms.push(ms);
+    }
+
+    /// One image took `ms` in all; `remaining` are left after it. True when
+    /// this one worked the time left out again.
+    pub fn push(&mut self, ms: u64, remaining: usize) -> bool {
         self.durations_ms.push(ms);
-        if self.durations_ms.len().is_multiple_of(ESTIMATE_EVERY) {
-            let median = median(&self.durations_ms);
-            self.median_ms = Some(median);
-            self.seconds_left = Some(seconds(median, remaining));
+        if !self.durations_ms.len().is_multiple_of(ESTIMATE_EVERY) {
+            return false;
         }
+        self.seconds_left = Some(seconds(median(&self.durations_ms), remaining));
+        if !self.vision_ms.is_empty() {
+            self.rate_ms = Some(median(&self.vision_ms));
+        }
+        true
     }
 
     pub fn seconds_left(&self) -> Option<u64> {
         self.seconds_left
     }
 
-    /// The run's median and how many images it is over, once there is one.
+    /// The run's median vision call and how many it is over, once there is one.
     pub fn rate(&self) -> Option<(u64, usize)> {
-        self.median_ms.map(|m| (m, self.durations_ms.len()))
+        self.rate_ms.map(|m| (m, self.vision_ms.len()))
     }
 }
 
@@ -445,11 +586,24 @@ impl Pass {
     }
 
     /// The library's pending images, read once per run and again after a
-    /// kick or a hold, never per image. `tried` keeps an image whose re-run
-    /// failed from coming back in the same run.
+    /// kick or a hold, never per image: those the model has yet to describe,
+    /// then, with Deutsch on, those that only lack their German row (an
+    /// image in both lists is described first and translated in the same
+    /// turn). `tried` keeps an image whose re-run failed from coming back in
+    /// the same run.
     fn library(&self, tried: &HashSet<String>) -> Result<VecDeque<Pending>> {
         let conn = self.db.0.lock().unwrap();
-        Ok(pending(&conn)?
+        let mut all = pending(&conn)?;
+        let translate = (self.translate)();
+        if translate.on {
+            let described: HashSet<String> = all.iter().map(|p| p.image_id.clone()).collect();
+            all.extend(
+                pending_german(&conn, translate.since)?
+                    .into_iter()
+                    .filter(|p| !described.contains(&p.image_id)),
+            );
+        }
+        Ok(all
             .into_iter()
             .filter(|p| !tried.contains(&p.image_id))
             .collect())
@@ -462,9 +616,10 @@ impl Pass {
     #[allow(clippy::type_complexity)]
     fn next(&self, library: &mut VecDeque<Pending>) -> Result<(Option<(Pending, bool)>, usize)> {
         let conn = self.db.0.lock().unwrap();
+        let translate = (self.translate)();
         let mut inner = self.control.inner.lock().unwrap();
         while let Some((id, again)) = inner.queue.front().cloned() {
-            if let Some(p) = asked_for(&conn, &id, again)? {
+            if let Some(p) = asked_for(&conn, &id, again, &translate)? {
                 let queued: HashSet<&str> = inner.queue.iter().map(|(id, _)| id.as_str()).collect();
                 let rest = library
                     .iter()
@@ -476,7 +631,7 @@ impl Pass {
         }
         drop(inner);
         while let Some(p) = library.pop_front() {
-            if still_pending(&conn, &p.image_id)? {
+            if still_pending(&conn, &p, &translate)? {
                 return Ok((Some((p, false)), library.len() + 1));
             }
         }
@@ -508,7 +663,14 @@ impl Pass {
             return finish(&emit);
         };
         let mut http = Http::new(&s);
-        let mut estimate = Estimate::new(self.rate(&s.model));
+        // The kept rate is the vision call alone; with Deutsch on an image
+        // costs `CALLS_WITH_GERMAN` times that.
+        let calls = if (self.translate)().on {
+            CALLS_WITH_GERMAN
+        } else {
+            1
+        };
+        let mut estimate = Estimate::new(self.rate(&s.model).map(|ms| ms * calls));
         let mut tried: HashSet<String> = HashSet::new();
         let mut loading = true;
         self.control.update(|p| *p = DescribeProgress::default());
@@ -611,23 +773,14 @@ impl Pass {
                 },
             };
             let started = Instant::now();
-            let outcome = stage::run(
-                &mut http,
-                &cfg,
-                &self.store,
-                &image.hash,
-                &image.image_id,
-                &self.db,
-                &cancel,
-            );
-            let failed = match outcome {
-                Ok(Outcome::Described) => {
-                    self.embed(&http, &image.image_id);
-                    false
-                }
-                Ok(Outcome::Failed(_)) => true,
+            let mut image = image;
+            let done = self.process(&mut http, &cfg, &mut image, &cancel);
+            let (failed, vision_ms) = match done {
+                Ok(done) => done,
                 Err(Stop::Server(message)) => {
-                    // Asked again after the wait; the wait isn't timed.
+                    // Asked again after the wait; the wait isn't timed. An
+                    // image whose English row is already stored waits for
+                    // its German one only.
                     if !queued {
                         library.push_front(image);
                     }
@@ -654,11 +807,10 @@ impl Pass {
                 library.retain(|p| p.image_id != image.image_id);
             }
             loading = false;
-            estimate.push(started.elapsed().as_millis() as u64, left - 1);
-            if estimate
-                .rate()
-                .is_some_and(|(_, n)| n.is_multiple_of(ESTIMATE_EVERY))
-            {
+            if let Some(ms) = vision_ms {
+                estimate.note_vision(ms);
+            }
+            if estimate.push(started.elapsed().as_millis() as u64, left - 1) {
                 self.keep(&s.model, &estimate);
             }
             emit(&self.control.update(|p| {
@@ -669,6 +821,62 @@ impl Pass {
                 p.seconds_left = estimate.seconds_left();
             }));
         }
+    }
+
+    /// One image: the model describes it in English when it has to, then, with
+    /// Deutsch on, translates. Returns whether it failed (either row) and how
+    /// long the vision call took. The image's vector is made once, after
+    /// both. `image.english` is cleared once the English row is stored, so a
+    /// server that goes away during the translation doesn't describe the
+    /// image again.
+    fn process(
+        &self,
+        http: &mut Http,
+        cfg: &Config,
+        image: &mut Pending,
+        cancel: &AtomicBool,
+    ) -> Result<(bool, Option<u64>), Stop> {
+        let mut vision_ms = None;
+        let mut stored = false;
+        let mut failed = false;
+        if image.english {
+            let started = Instant::now();
+            match stage::run(
+                http,
+                cfg,
+                &self.store,
+                &image.hash,
+                &image.image_id,
+                &self.db,
+                cancel,
+            )? {
+                Outcome::Described => {
+                    stored = true;
+                    image.english = false;
+                    vision_ms = Some(started.elapsed().as_millis() as u64);
+                }
+                Outcome::Failed(_) => failed = true,
+            }
+        }
+        // `english` is false here for an image that was only to be
+        // translated and for one just described; a failed English row has
+        // nothing to translate.
+        if !failed && (self.translate)().on {
+            match translate::run(http, cfg, &self.db, &image.image_id, cancel) {
+                Ok(Outcome::Described) => stored = true,
+                Ok(Outcome::Failed(_)) => failed = true,
+                Err(e) => {
+                    if stored {
+                        self.embed(http, &image.image_id);
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        if stored {
+            self.embed(http, &image.image_id);
+        }
+        Ok((failed, vision_ms))
     }
 
     /// Makes the image's vector after its description. Never fails the
