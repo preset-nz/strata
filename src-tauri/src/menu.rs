@@ -5,21 +5,40 @@
 //! between View and Window.
 
 use preset_app_kit::{AppKit, Command, MenuName};
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 use crate::history::Curation;
+
+/// Event telling the Settings window to scroll a section into view.
+pub const SETTINGS_GOTO: &str = "settings://goto";
+
+/// Image ▸ Describe, and the pause toggle beside it. `App.tsx` binds both.
+pub const DESCRIBE: &str = "image.describe";
+pub const DESCRIBE_PAUSE: &str = "image.describe_pause";
 
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 
 /// Show the Settings window, creating it the first time. Same frontend, told
 /// apart by `?window=settings`; `@preset.nz/preferences` fills it.
-fn open_settings<R: Runtime>(app: &AppHandle<R>) {
+///
+/// `section` is a section id (`describe`): an open window is told with
+/// `settings://goto`, a new one reads it from the URL, and either scrolls that
+/// section into view. The schema has no pages, so a section is the finest
+/// address there is.
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>, section: Option<&str>) {
     if let Some(w) = app.get_webview_window("settings") {
         let _ = w.show();
         let _ = w.set_focus();
+        if let Some(section) = section {
+            let _ = app.emit_to("settings", SETTINGS_GOTO, section);
+        }
         return;
     }
-    let url = WebviewUrl::App("index.html?window=settings".into());
+    let url = match section {
+        Some(s) => format!("index.html?window=settings&section={s}"),
+        None => "index.html?window=settings".to_string(),
+    };
+    let url = WebviewUrl::App(url.into());
     let _ = WebviewWindowBuilder::new(app, "settings", url)
         .title("Settings")
         .inner_size(560.0, 520.0)
@@ -98,6 +117,22 @@ fn image_commands() -> Vec<Command> {
             .category("clear")
             .disabled(),
     );
+    // Describe: no accelerators, an overnight job doesn't need one. Pause is
+    // a check toggle (checked while paused) because a native item can't
+    // swap its title to Resume.
+    commands.push(
+        Command::item(DESCRIBE, "Describe")
+            .domain("Image")
+            .section(3)
+            .disabled(),
+    );
+    commands.push(
+        Command::toggle(DESCRIBE_PAUSE, "Pause Describing")
+            .domain("Image")
+            .section(3)
+            .unchecked()
+            .disabled(),
+    );
     commands
 }
 
@@ -107,7 +142,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .commands(commands())
         .on_command(|app, id| match id {
             "app.settings" => {
-                open_settings(app);
+                open_settings(app, None);
                 true
             }
             _ => false,
@@ -125,5 +160,20 @@ mod tests {
         assert!(config.file.document_slots_on().is_empty());
         assert!(!config.file.close);
         assert!(config.app.settings);
+    }
+
+    #[test]
+    fn describe_is_in_the_image_menu_with_a_pause_toggle_and_no_accelerator() {
+        let all = commands();
+        let ids: Vec<String> = all.iter().map(|c| format!("{c:?}")).collect();
+        for id in [DESCRIBE, DESCRIBE_PAUSE] {
+            let one: Vec<_> = ids
+                .iter()
+                .filter(|d| d.contains(&format!("\"{id}\"")))
+                .collect();
+            assert_eq!(one.len(), 1, "{id}");
+            assert!(!one[0].contains("accelerator: Some"), "{id}: {}", one[0]);
+        }
+        assert!(!ids.iter().any(|d| d.contains("describe_resume")));
     }
 }

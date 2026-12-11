@@ -1,6 +1,7 @@
 mod collection;
 mod curation;
 mod db;
+mod describe;
 mod gestures;
 mod history;
 mod ingest;
@@ -42,6 +43,10 @@ pub struct AppState {
     pub last_scan: Arc<std::sync::Mutex<Option<PrescanResult>>>,
     /// Where projects live: `~/preset-nz/Projects` (work-projects.md).
     pub project_roots: Vec<PathBuf>,
+    /// A heavy GPU job holding the card; the describing pass waits for it.
+    pub heavy_job: describe::pass::HeavyJob,
+    /// Query vectors of this session, so a retyped search costs no request.
+    pub query_cache: Arc<describe::vector::QueryCache>,
 }
 
 fn ingest_options(prefs: &Preferences) -> IngestOptions {
@@ -67,6 +72,225 @@ struct PrescanSummary {
     folders: Vec<FolderRow>,
     /// Whether source files stay put, so the confirmation's wording is true.
     keep_source_files: bool,
+}
+
+/// The model servers Settings ▸ Description offers, from the agent kit.
+#[tauri::command]
+fn describe_servers() -> Vec<describe::KnownServer> {
+    describe::servers()
+}
+
+/// The vision models at `base_url`. Takes the typed values, not the saved
+/// ones, so the list refreshes before the save lands. Errors are the agent
+/// kit's own sentences.
+#[tauri::command]
+async fn describe_models(
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
+    tokio::task::spawn_blocking(move || describe::chat_models(base_url, api_key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The embedding models at `base_url`, for the Search model dropdown.
+#[tauri::command]
+async fn describe_embedding_models(
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
+    tokio::task::spawn_blocking(move || describe::embedding_models(base_url, api_key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Describes images: `ids` first (Draw Things images included), or the
+/// library's undescribed images when `None`. `again` describes images that
+/// already have a description too, keeping fields the user edited. Resumes a
+/// paused pass. Returns how many images it took on.
+#[tauri::command]
+fn describe_start(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+    ids: Option<Vec<String>>,
+    again: bool,
+) -> Result<usize, String> {
+    if describe::settings(&prefs).is_none() {
+        return Err("No describing model is set. Pick one in Settings ▸ Description.".into());
+    }
+    let (ids, count) = {
+        let conn = state.db().0.lock().unwrap();
+        match (ids, again) {
+            (Some(ids), _) => {
+                let n = ids.len();
+                (ids, n)
+            }
+            (None, true) => {
+                let ids = describe::pass::eligible_ids(&conn).map_err(|e| e.to_string())?;
+                let n = ids.len();
+                (ids, n)
+            }
+            (None, false) => {
+                let n = describe::pass::pending(&conn)
+                    .map_err(|e| e.to_string())?
+                    .len();
+                (Vec::new(), n)
+            }
+        }
+    };
+    let start = state.control().enqueue(ids, again);
+    describe::spawn(&app, start);
+    Ok(count)
+}
+
+/// Pauses after the image in progress and unloads the model.
+#[tauri::command]
+fn describe_pause(app: AppHandle, state: State<'_, describe::DescribeState>) {
+    let progress = state.control().pause();
+    let _ = app.emit(describe::pass::PROGRESS_EVENT, &progress);
+}
+
+#[tauri::command]
+fn describe_resume(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+) -> Result<(), String> {
+    if describe::settings(&prefs).is_none() {
+        return Err("No describing model is set. Pick one in Settings ▸ Description.".into());
+    }
+    let start = state.control().resume();
+    describe::spawn(&app, start);
+    let _ = app.emit(describe::pass::PROGRESS_EVENT, state.control().progress());
+    Ok(())
+}
+
+/// The pass's progress now, for a view that opens mid-run.
+#[tauri::command]
+fn describe_status(state: State<'_, describe::DescribeState>) -> describe::pass::DescribeProgress {
+    state.control().progress()
+}
+
+/// How many library images wait for a description.
+#[tauri::command]
+fn describe_pending_count(state: State<'_, describe::DescribeState>) -> Result<usize, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::pending(&conn)
+        .map(|p| p.len())
+        .map_err(|e| e.to_string())
+}
+
+/// The images whose last describing failed.
+#[tauri::command]
+fn describe_failed_ids(state: State<'_, describe::DescribeState>) -> Result<Vec<String>, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::failed_ids(&conn).map_err(|e| e.to_string())
+}
+
+/// Opens Settings at the Description section, for Image ▸ Describe with no
+/// model set.
+#[tauri::command]
+fn describe_open_settings(app: AppHandle) {
+    menu::open_settings(&app, Some("describe"));
+}
+
+/// How many of `ids` already have a current description, for the question
+/// before describing them again.
+#[tauri::command]
+fn describe_described_count(
+    state: State<'_, describe::DescribeState>,
+    ids: Vec<String>,
+) -> Result<usize, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::pass::described_count(&conn, &ids).map_err(|e| e.to_string())
+}
+
+/// Properties' Description and Tags: sets one field of an image's description.
+/// The field counts as edited, so a re-run keeps it; one undo step.
+#[tauri::command]
+fn describe_edit(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    id: String,
+    edit: describe::edit::Edit,
+) -> Result<(), String> {
+    let step = {
+        let conn = state.db.0.lock().unwrap();
+        // The next search reflects the new text's meaning, after the edit and
+        // after its undo or redo; best effort, on its own thread.
+        let (db, prefs) = (state.db.clone(), state.prefs.clone());
+        let changed: describe::edit::Changed = Arc::new(move |id: &str| {
+            describe::embed_in_background(db.clone(), &prefs, id.to_string())
+        });
+        // The row Properties shows is the row edited.
+        let language =
+            describe::properties::shown_language(&conn, &id, describe::language(&state.prefs))
+                .map_err(|e| e.to_string())?;
+        describe::edit::change(&conn, &id, language, &edit, changed).map_err(|e| e.to_string())?
+    };
+    record(&app, &history, step);
+    Ok(())
+}
+
+/// The Search model and how many descriptions still wait for a vector from
+/// it, or nothing when none do: the question "Embed N descriptions?".
+#[tauri::command]
+fn describe_embed_status(state: State<'_, AppState>) -> Option<describe::EmbedStatus> {
+    describe::embed_status(&state.prefs, &state.db.0.lock().unwrap())
+}
+
+/// Embeds every description that has no vector from the Search model. Search
+/// stays on words alone for the images still missing one.
+#[tauri::command]
+async fn describe_reembed(state: State<'_, AppState>) -> Result<usize, String> {
+    let (db, prefs) = (state.db.clone(), state.prefs.clone());
+    tokio::task::spawn_blocking(move || describe::reembed(&db, &prefs))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How many of `ids` are described, and the tags they all share.
+#[tauri::command]
+fn describe_summary(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<describe::properties::Summary, String> {
+    let conn = state.db.0.lock().unwrap();
+    describe::properties::summary(&conn, &ids, describe::language(&state.prefs))
+        .map_err(|e| e.to_string())
+}
+
+/// The language question's numbers: images that have an English description
+/// and no German one, and the hours when the model has a rate. Nothing to ask
+/// when `missing` is 0.
+#[tauri::command]
+fn describe_language_info(state: State<'_, AppState>) -> Result<describe::LanguageInfo, String> {
+    let conn = state.db.0.lock().unwrap();
+    describe::language_info(&state.prefs, &conn).map_err(|e| e.to_string())
+}
+
+/// The answer to the language question: `all` translates every described
+/// image (and starts the pass), else only images described from now on.
+#[tauri::command]
+fn describe_translate(
+    app: AppHandle,
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+    all: bool,
+) -> Result<usize, String> {
+    describe::answer_language(&app, &prefs, &state, all)
+}
+
+/// The first-run question's count and hours; `None` when it shouldn't be asked.
+#[tauri::command]
+fn describe_first_run(
+    state: State<'_, describe::DescribeState>,
+    prefs: State<'_, Preferences>,
+) -> Result<Option<describe::FirstRun>, String> {
+    let conn = state.db().0.lock().unwrap();
+    describe::first_run(&prefs, &conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -189,6 +413,8 @@ struct ImageDetails {
 
     title: String,
     generation: Option<GenerationDetails>,
+    /// What the describing model wrote, or why it couldn't.
+    description: Option<describe::properties::DescriptionDetails>,
 }
 
 /// How a generated image was made, from its provenance record.
@@ -318,21 +544,65 @@ const ROW_SOURCE: &str = "images i \
                           LEFT JOIN prompt pr ON pr.prompt_id = g.prompt_id \
                           LEFT JOIN image_mark mk ON mk.image_id = i.id";
 
-/// With a typed query, joins the keyword index so only matches remain and
-/// each row carries its BM25 score (lower is better). The join's parameter
-/// comes before the WHERE clause's, so its binding goes first.
-fn search_join(query: Option<&str>) -> (String, Vec<rusqlite::types::Value>) {
-    match query.and_then(search::match_query) {
-        Some(q) => (
-            format!(
-                " JOIN (SELECT image_id AS hit_id, bm25(image_search, {w}) AS score \
-                 FROM image_search WHERE image_search MATCH ?) hit ON hit.hit_id = i.id",
-                w = search::BM25_WEIGHTS
-            ),
-            vec![rusqlite::types::Value::Text(q)],
+/// With a typed query, joins its ranked hits (`search::candidates`) so only
+/// matches remain and each row carries its place in the list (`hit.rank`,
+/// lower is better). The join's parameter comes before the WHERE clause's,
+/// so its binding goes first.
+fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>) {
+    match hits {
+        Some(ids) => (
+            " JOIN (SELECT CAST(key AS INTEGER) AS rank, value AS hit_id \
+              FROM json_each(?)) hit ON hit.hit_id = i.id"
+                .to_string(),
+            vec![rusqlite::types::Value::Text(
+                serde_json::to_string(ids).unwrap_or_else(|_| "[]".into()),
+            )],
         ),
         None => (String::new(), Vec::new()),
     }
+}
+
+/// The ranked hits for a typed query: words first, then what only matches
+/// the meaning. `None` when nothing searchable was typed. Embedding the query
+/// is a blocking request, so this runs off the main thread.
+///
+/// The meaning tier is held to the same library filters as the list
+/// (`where_sql`, `where_bound` from `build_where`), so its cap counts only
+/// images that can appear.
+async fn ranked_hits(
+    state: &AppState,
+    query: Option<&str>,
+    where_sql: &str,
+    where_bound: &[rusqlite::types::Value],
+) -> Result<Option<Vec<String>>, String> {
+    let Some(typed) = query.map(str::to_string) else {
+        return Ok(None);
+    };
+    let (where_sql, where_bound) = (where_sql.to_string(), where_bound.to_vec());
+    let (db, prefs, cache) = (
+        state.db.clone(),
+        state.prefs.clone(),
+        state.query_cache.clone(),
+    );
+    tokio::task::spawn_blocking(move || {
+        if search::match_query(&typed).is_none() {
+            return Ok(None);
+        }
+        let meaning = describe::meaning_hits(
+            &db,
+            &prefs,
+            &cache,
+            &typed,
+            describe::vector::Filters {
+                where_sql: &where_sql,
+                bound: &where_bound,
+            },
+        );
+        let conn = db.0.lock().unwrap();
+        search::candidates(&conn, &typed, &meaning).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A generated image is titled from its prompt; anything else by its filename.
@@ -468,7 +738,7 @@ fn build_where(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn list_images(
+async fn list_images(
     state: State<'_, AppState>,
     offset: i64,
     limit: i64,
@@ -497,7 +767,6 @@ fn list_images(
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
 
-    let (join_sql, mut bound) = search_join(query.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -516,12 +785,14 @@ fn list_images(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
     // A search ranks by relevance; the sort control applies to browsing.
     let order = if join_sql.is_empty() {
         sort_clause(sort_key, direction.as_deref())
     } else {
-        "hit.score ASC, i.imported_at DESC".to_string()
+        "hit.rank ASC".to_string()
     };
     let sql = format!(
         "SELECT {ROW_COLUMNS} FROM {ROW_SOURCE}{join_sql}{where_sql} ORDER BY {order} LIMIT ? OFFSET ?"
@@ -650,6 +921,7 @@ fn get_image_details(
                     keywords: Vec::new(),
                     title: String::new(),
                     generation: None,
+                    description: None,
                 })
             },
         )
@@ -688,6 +960,9 @@ fn get_image_details(
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
+            details.description =
+                describe::properties::details(&conn, &id, describe::language(&state.prefs))
+                    .map_err(|e| e.to_string())?;
             details.title = display_title(
                 details.generation.as_ref().map(|g| g.prompt.as_str()),
                 &details.original_filename,
@@ -762,7 +1037,7 @@ fn list_orientation_counts(state: State<'_, AppState>) -> Result<Vec<Orientation
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn library_count(
+async fn library_count(
     state: State<'_, AppState>,
     buckets: Option<Vec<String>>,
     orientations: Option<Vec<String>>,
@@ -783,7 +1058,6 @@ fn library_count(
         .map(|o| allowed_orientations(o))
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
-    let (join_sql, mut bound) = search_join(query.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -802,6 +1076,8 @@ fn library_count(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
 
     let sql = format!("SELECT COUNT(*) FROM images i{join_sql}{where_sql}");
@@ -954,10 +1230,12 @@ fn purge_one(
         // The prompt and generation stay: the record outlives the output.
         "DELETE FROM generation_output WHERE image_id = ?",
         "DELETE FROM provenance_checked WHERE image_id = ?",
+        "DELETE FROM image_description WHERE image_id = ?",
         "DELETE FROM images WHERE id = ?",
     ] {
         conn.execute(sql, params![id]).map_err(|e| e.to_string())?;
     }
+    describe::vector::remove(conn, id).map_err(|e| e.to_string())?;
 
     let binary = store.root().join(&store_path);
     remove_quiet(&binary);
@@ -1513,8 +1791,25 @@ pub fn run() {
                 });
             }
 
+            let heavy_job = describe::pass::HeavyJob::default();
+            app.manage(describe::DescribeState::new(
+                db.clone(),
+                store.clone(),
+                heavy_job.clone(),
+                {
+                    let prefs = prefs.clone();
+                    Arc::new(move || describe::embedding_model(&prefs))
+                },
+                {
+                    let (prefs, db) = (prefs.clone(), db.clone());
+                    Arc::new(move || describe::translation(&prefs, &db))
+                },
+            ));
             app.manage(prefs.clone());
+            describe::schedule(app.handle());
             app.manage(AppState {
+                heavy_job,
+                query_cache: Arc::default(),
                 db,
                 store,
                 job_lock: Arc::new(AsyncMutex::new(())),
@@ -1536,6 +1831,24 @@ pub fn run() {
             crate::server::thumbnails::handler,
         )
         .invoke_handler(tauri::generate_handler![
+            describe_servers,
+            describe_models,
+            describe_embedding_models,
+            describe_start,
+            describe_language_info,
+            describe_translate,
+            describe_pause,
+            describe_resume,
+            describe_status,
+            describe_pending_count,
+            describe_failed_ids,
+            describe_described_count,
+            describe_embed_status,
+            describe_reembed,
+            describe_open_settings,
+            describe_first_run,
+            describe_edit,
+            describe_summary,
             ingest_prescan,
             ingest_start,
             last_batch,
@@ -1809,7 +2122,8 @@ mod catalog_round_trip {
         let conn = db.0.lock().unwrap();
 
         let search = |typed: &str| -> Vec<ImportedRow> {
-            let (join_sql, mut bound) = search_join(Some(typed));
+            let hits = search::candidates(&conn, typed, &[]).unwrap();
+            let (join_sql, mut bound) = search_join(hits.as_deref());
             let (where_sql, where_bound) =
                 build_where(&[], &[], &[], None, None, None, DeletedFilter::HideDeleted);
             bound.extend(where_bound);
@@ -1817,7 +2131,7 @@ mod catalog_round_trip {
                 &conn,
                 &format!("{join_sql}{where_sql}"),
                 &bound,
-                "hit.score ASC",
+                "hit.rank ASC",
             )
         };
         assert_eq!(search("lich").len(), 1, "prefix of a prompt word");
@@ -1829,6 +2143,39 @@ mod catalog_round_trip {
         assert!(search("lichen fungal").is_empty(), "all words must match");
 
         assert_eq!(search::backfill(&conn).unwrap(), 0, "already indexed");
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_meaning_only_hit_follows_the_word_hits_and_the_count_matches_the_list() {
+        let (db, dir) = catalog();
+        ingest_one(&db, &dir);
+        let conn = db.0.lock().unwrap();
+        // "fungal" is in no word of the catalog; the meaning search found it.
+        let hits = search::candidates(&conn, "fungal", &[IMAGE.to_string()])
+            .unwrap()
+            .unwrap();
+        assert_eq!(hits, [IMAGE]);
+        let (join_sql, mut bound) = search_join(Some(&hits));
+        let (where_sql, where_bound) =
+            build_where(&[], &[], &[], None, None, None, DeletedFilter::HideDeleted);
+        bound.extend(where_bound);
+        let rows = list(
+            &conn,
+            &format!("{join_sql}{where_sql}"),
+            &bound,
+            "hit.rank ASC",
+        );
+        let counted: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM images i{join_sql}{where_sql}"),
+                rusqlite::params_from_iter(bound.iter()),
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((rows.len() as i64, counted), (1, 1));
+        assert!(search::candidates(&conn, "  ", &[]).unwrap().is_none());
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }
@@ -1887,6 +2234,39 @@ mod catalog_round_trip {
         };
         assert_eq!(in_coll(&coll), 1);
         assert_eq!(in_coll("other"), 0);
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_description_is_searchable_and_purged_with_its_image() {
+        let (db, dir) = catalog();
+        ingest_one(&db, &dir);
+        let conn = db.0.lock().unwrap();
+        let described = describe::prompt::Described {
+            description: "A frog on wet moss.".into(),
+            tags: vec!["frog".into()],
+            kind: "photo".into(),
+        };
+        ingest::stages::description::write_described(&conn, IMAGE, "m", &described).unwrap();
+        let hits = |word: &str| -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM image_search WHERE image_search MATCH ?",
+                params![word],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(hits("keywords:frog"), 1, "a tag beside the IPTC keywords");
+        assert_eq!(hits("keywords:mould"), 1, "IPTC keywords kept");
+        assert_eq!(hits("caption:moss"), 1);
+
+        let store = crate::store::StoreRoot::new(dir.join("store"));
+        purge_one(&conn, &store, IMAGE).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM image_description", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }

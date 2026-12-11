@@ -5,6 +5,7 @@ import {
   type ScopeContext,
 } from "@preset.nz/facets"
 import type { ImageDetails } from "@/features/contact-sheet/api"
+import { sourceCaption } from "@/features/describe/properties"
 import type { BatchSummary } from "@/features/library/api"
 
 type ImageSelection = { kind: "image"; id: string }
@@ -113,6 +114,41 @@ const IMAGE_SCHEMA: PropertySchema = {
           { kind: "text", id: "shift", label: "Shift", path: "shift" },
         ],
         { kind: "text", id: "seedMode", label: "Seed mode", path: "seedMode" },
+      ],
+    },
+    {
+      id: "describe",
+      title: "Description",
+      description: "What the describing model wrote. Edit it and it stays.",
+      rows: [
+        {
+          kind: "describe-source",
+          id: "describeSource",
+          path: "describeSource",
+        },
+        {
+          kind: "describe-status",
+          id: "describeStatus",
+          path: "describeState",
+        },
+        {
+          kind: "describe-kind",
+          id: "describeKind",
+          label: "Kind",
+          path: "describeKind",
+        },
+        {
+          kind: "describe-text",
+          id: "describeText",
+          label: "Description",
+          path: "describeText",
+        },
+        {
+          kind: "describe-tags",
+          id: "describeTags",
+          label: "Tags",
+          path: "describeTags",
+        },
       ],
     },
     {
@@ -260,8 +296,8 @@ const IMAGE_SCHEMA: PropertySchema = {
       ],
     },
     {
-      id: "description",
-      title: "Description",
+      id: "iptc",
+      title: "Caption and keywords",
       rows: [
         {
           kind: "textarea",
@@ -365,6 +401,11 @@ type ImageValues = {
   keywords: string[]
   dominantBucket: string | null
   dominantLCh: [number | null, number | null, number | null]
+  describeKind: string | null
+  describeText: string | null
+  describeTags: string[]
+  describeSource: string | null
+  describeState: string
 }
 
 const PRODUCERS: Record<string, string> = { drawthings: "Draw Things" }
@@ -479,6 +520,11 @@ const imageScope: Scope<ImageSelection, ImageValues> = {
       dominantLCh: d
         ? [d.dominant_l, d.dominant_c, d.dominant_h]
         : [null, null, null],
+      describeKind: d?.description?.kind ?? null,
+      describeText: d?.description?.text ?? null,
+      describeTags: d?.description?.tags ?? [],
+      describeSource: sourceCaption(d?.description ?? null),
+      describeState: d?.description?.state ?? "none",
     }
   },
 }

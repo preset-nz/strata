@@ -10,11 +10,13 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
     "@phosphor-icons/react": "^2.1.10",
+    "@preset.nz/agent-kit": "^0.3.0",
     "@preset.nz/app-kit": "^0.1.9",
     "@preset.nz/facets": "^0.3.2",
     "@preset.nz/preferences": "^0.2.0",
@@ -39,6 +41,7 @@
     "lefthook": "^2.1.17",
     "tailwindcss": "^4.3.3",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

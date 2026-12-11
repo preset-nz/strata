@@ -16,6 +16,12 @@ pub const KEEP_SOURCE_FILES: &str = "ingest.keep_source_files";
 pub const STORE_ROOT: &str = "catalog.store_root";
 pub const DB_PATH: &str = "catalog.db_path";
 pub const THEME: &str = "appearance.theme";
+pub const DESCRIBE_BASE_URL: &str = "describe.base_url";
+pub const DESCRIBE_API_KEY: &str = "describe.api_key";
+pub const DESCRIBE_MODEL: &str = "describe.model";
+pub const DESCRIBE_EMBEDDING_MODEL: &str = "describe.embedding_model";
+pub const DESCRIBE_LANGUAGE: &str = "describe.language";
+pub const DESCRIBE_AUTO: &str = "describe.auto";
 
 pub const FILE_VERSION: u32 = 1;
 
@@ -30,6 +36,10 @@ pub fn schema(store_root: &Path, db_path: &Path) -> Schema {
             section("ingest", "Ingest"),
             section("catalog", "Catalog"),
             section("appearance", "Appearance"),
+            // The Description page in Settings draws these as dropdowns (the
+            // custom fields in src/features/describe); the plain inputs sit
+            // behind Advanced.
+            section("describe", "Description values").advanced(),
         ],
         prefs: vec![
             pref(
@@ -96,6 +106,33 @@ pub fn schema(store_root: &Path, db_path: &Path) -> Schema {
                 },
                 "system",
             ),
+            pref(
+                DESCRIBE_BASE_URL,
+                "Model server",
+                Kind::Text,
+                preset_agent_kit::client::KNOWN_SERVERS[0].1,
+            ),
+            pref(DESCRIBE_API_KEY, "API key", Kind::Text, "")
+                .help("Only for a server that asks for one. Kept as plain text in the preferences file."),
+            pref(DESCRIBE_MODEL, "Model", Kind::Text, "")
+                .help("The vision model that describes images. Empty means not set."),
+            pref(DESCRIBE_EMBEDDING_MODEL, "Search model", Kind::Text, "")
+                .help("The embedding model that finds images by meaning. Empty means not set."),
+            pref(
+                DESCRIBE_LANGUAGE,
+                "Language",
+                Kind::Select {
+                    options: options(&[("en", "English"), ("de", "Deutsch")]),
+                },
+                crate::describe::default_language(),
+            ),
+            pref(
+                DESCRIBE_AUTO,
+                "Describe new images automatically",
+                Kind::Bool,
+                false,
+            )
+            .help("On: the pass describes the library and each import, at launch and as images arrive."),
         ],
     }
 }

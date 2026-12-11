@@ -13,11 +13,35 @@ impl Db {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
+        register_vec_extension();
         let conn = Connection::open(path)?;
         configure(&conn)?;
         apply_migrations(&conn)?;
         Ok(Self(Mutex::new(conn)))
     }
+}
+
+/// Makes `sqlite-vec` (the `vec0` tables, `vec_distance_cosine`) part of every
+/// connection opened from here on. SQLite keeps the registration for the
+/// process, so it runs once.
+fn register_vec_extension() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: `sqlite3_vec_init` is the extension entry point the crate
+        // exports for exactly this call, as its documentation shows.
+        unsafe {
+            rusqlite::ffi::sqlite3_auto_extension(Some(std::mem::transmute::<
+                *const (),
+                unsafe extern "C" fn(
+                    *mut rusqlite::ffi::sqlite3,
+                    *mut *mut std::ffi::c_char,
+                    *const rusqlite::ffi::sqlite3_api_routines,
+                ) -> std::ffi::c_int,
+            >(
+                sqlite_vec::sqlite3_vec_init as *const (),
+            )));
+        }
+    });
 }
 
 /// WAL lets the UI, the CLI and background jobs read while one of them
@@ -27,6 +51,9 @@ fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.busy_timeout(Duration::from_secs(5))?;
+    // Off by default in SQLite and per connection. Only the embedding model
+    // has a foreign key so far (`description_vec.model_id`).
+    conn.pragma_update(None, "foreign_keys", true)?;
     Ok(())
 }
 
@@ -34,7 +61,8 @@ fn configure(conn: &Connection) -> Result<()> {
 // chrono encoder (RFC 3339, UTC), so they sort and compare as strings; every
 // timestamp must come through that encoder, never from SQL's own clock.
 // Side tables carry no foreign keys: the hard-delete cascade is explicit in
-// Rust (`purge_one`).
+// Rust (`purge_one`). The exception is `description_vec.model_id`, which
+// points at `embedding_model` and cascades (`PRAGMA foreign_keys` is on).
 const MIGRATIONS: &[(i64, &str)] = &[
     (
         1,
@@ -282,7 +310,162 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ALTER TABLE saved_search ADD COLUMN project_key TEXT;
     "#,
     ),
+    // v8 — Describe (`describe/`, `ingest/stages/description.rs`). One row
+    // per image and language: what the model wrote, or why it couldn't. The
+    // edited flags keep the user's own text through a re-run. describe_rate
+    // keeps the median time per image of each model, for the time left.
+    (
+        8,
+        r#"
+    CREATE TABLE image_description (
+        image_id TEXT NOT NULL,
+        language TEXT NOT NULL,
+        status TEXT NOT NULL,
+        description TEXT,
+        tags TEXT,
+        kind TEXT,
+        error TEXT,
+        model TEXT,
+        stage_version TEXT NOT NULL,
+        ran_at TEXT NOT NULL,
+        description_edited INTEGER NOT NULL DEFAULT 0,
+        tags_edited INTEGER NOT NULL DEFAULT 0,
+        edited_at TEXT,
+        PRIMARY KEY (image_id, language)
+    );
+
+    CREATE INDEX idx_image_description_status ON image_description(status);
+
+    CREATE TABLE describe_rate (
+        model TEXT PRIMARY KEY,
+        median_ms INTEGER NOT NULL,
+        images INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
+    ),
+    // v9 — Search by meaning (`describe/vector.rs`). One vector per image,
+    // little-endian f32 in a BLOB, with the model that made it: a vector
+    // from another model is stale and is made again. Nearest neighbours are
+    // found by cosine in Rust, which is plenty for a library of ~10k images.
+    (
+        9,
+        r#"
+    CREATE TABLE description_vec (
+        image_id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        dims INTEGER NOT NULL,
+        embedding BLOB NOT NULL,
+        embedded_at TEXT NOT NULL
+    );
+    "#,
+    ),
+    // v10 — Describe's own state (`describe::translation`): small values the
+    // app keeps for itself that are not settings, such as the moment the
+    // language question was answered.
+    (
+        10,
+        r#"
+    CREATE TABLE describe_state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    "#,
+    ),
+    // v11 — Search by meaning moves onto sqlite-vec. `description_vec` stays
+    // as the record of which model made each image's vector (and its
+    // dimensions); the vectors themselves go into `vec0` tables, one per
+    // dimension count, because a `vec0` column has a fixed width and a model
+    // change can change it (`describe::vector::ensure_table`). The BLOBs are
+    // copied across by `vector::move_blobs` in this same transaction.
+    (
+        11,
+        r#"
+    ALTER TABLE description_vec RENAME TO description_vec_blob;
+    CREATE TABLE description_vec (
+        image_id TEXT PRIMARY KEY,
+        model TEXT NOT NULL,
+        dims INTEGER NOT NULL,
+        embedded_at TEXT NOT NULL
+    );
+    INSERT INTO description_vec (image_id, model, dims, embedded_at)
+        SELECT image_id, model, dims, embedded_at FROM description_vec_blob;
+    "#,
+    ),
+    // v12 — The embedding model becomes a row. `embedding_model` holds the
+    // model (its id on the server, the server's base URL, the vector width,
+    // and a `kind` so a reranker can sit beside it later); `description_vec`
+    // points at it, and each model has its own `vec0` table,
+    // `description_vec_m<id>`. Version 11's per-width tables and its
+    // (model, dims) strings are moved across by `vector::move_to_models`
+    // in this same transaction; the server is left empty there and claimed
+    // by the first lookup with the current `describe.base_url`.
+    (
+        12,
+        r#"
+    CREATE TABLE embedding_model (
+        id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'embedding',
+        name TEXT NOT NULL,
+        server TEXT NOT NULL,
+        dims INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (name, server)
+    );
+    ALTER TABLE description_vec RENAME TO description_vec_v11;
+    CREATE TABLE description_vec (
+        image_id TEXT NOT NULL,
+        model_id INTEGER NOT NULL REFERENCES embedding_model(id) ON DELETE CASCADE,
+        embedded_at TEXT NOT NULL,
+        PRIMARY KEY (image_id, model_id)
+    );
+    CREATE INDEX idx_description_vec_model ON description_vec(model_id);
+    "#,
+    ),
 ];
+
+/// Work a migration's SQL can't do, run in its transaction after the SQL.
+type Step = fn(&Connection) -> Result<()>;
+const AFTER: &[(i64, Step)] = &[
+    (11, move_blobs),
+    (12, crate::describe::vector::move_to_models),
+];
+
+/// Migration 11: copies the BLOB vectors of migration 9 into one `vec0` table
+/// per width (`description_vec_<dims>`) and drops the old table. A vector
+/// whose length doesn't match its recorded dimensions is dropped with its
+/// record, so the image is embedded again. Migration 12 replaces these tables
+/// with one per model.
+fn move_blobs(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM description_vec WHERE image_id IN
+             (SELECT image_id FROM description_vec_blob WHERE length(embedding) <> dims * 4)",
+        [],
+    )?;
+    let all: Vec<i64> = conn
+        .prepare("SELECT DISTINCT dims FROM description_vec")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for dims in all {
+        conn.execute_batch(&format!(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS description_vec_{dims} USING vec0(
+                 image_id TEXT PRIMARY KEY,
+                 embedding float[{dims}] distance_metric=cosine
+             )"
+        ))?;
+        conn.execute(
+            &format!(
+                "INSERT INTO description_vec_{dims} (image_id, embedding)
+                 SELECT b.image_id, b.embedding FROM description_vec_blob b
+                   JOIN description_vec d ON d.image_id = b.image_id
+                  WHERE d.dims = ?"
+            ),
+            params![dims],
+        )?;
+    }
+    conn.execute_batch("DROP TABLE description_vec_blob")?;
+    Ok(())
+}
 
 fn apply_migrations(conn: &Connection) -> Result<()> {
     conn.execute_batch(
@@ -302,6 +485,9 @@ fn apply_migrations(conn: &Connection) -> Result<()> {
         if *version > current {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(sql)?;
+            for (_, run) in AFTER.iter().filter(|(v, _)| v == version) {
+                run(&tx)?;
+            }
             tx.execute(
                 "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
                 params![version, Utc::now()],
@@ -333,5 +519,126 @@ mod tests {
         assert_eq!(applied, MIGRATIONS.len() as i64);
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A catalog as migration 11 left it, to migrate with the rest.
+    fn catalog_at_11() -> Connection {
+        register_vec_extension();
+        let conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 10) {
+            conn.execute_batch(sql).unwrap();
+            conn.execute(
+                "INSERT INTO schema_version VALUES (?, 'then')",
+                params![version],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    #[test]
+    fn migrations_11_and_12_move_blob_vectors_into_a_vec0_table_per_model() {
+        let conn = catalog_at_11();
+        let blob = |v: &[f32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+        for (id, model, dims, v) in [
+            ("a", "m", 2, blob(&[1.0, 0.0])),
+            ("b", "m", 2, blob(&[0.0, 1.0])),
+            ("c", "m", 2, blob(&[1.0])), // damaged: shorter than its dims
+            ("d", "wide", 3, blob(&[0.0, 0.0, 1.0])),
+        ] {
+            conn.execute(
+                "INSERT INTO description_vec VALUES (?, ?, ?, ?, 'then')",
+                params![id, model, dims, v],
+            )
+            .unwrap();
+        }
+        apply_migrations(&conn).unwrap();
+
+        let models: Vec<(i64, String, String, i64, String)> = conn
+            .prepare("SELECT id, name, server, dims, kind FROM embedding_model ORDER BY name")
+            .unwrap()
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(
+            (
+                models[0].1.as_str(),
+                models[0].2.as_str(),
+                models[0].3,
+                models[0].4.as_str()
+            ),
+            ("m", "", 2, "embedding")
+        );
+        let m = models[0].0;
+        let nearest: String = conn
+            .query_row(
+                &format!(
+                    "SELECT image_id FROM description_vec_m{m}
+                      ORDER BY vec_distance_cosine(embedding, ?) LIMIT 1"
+                ),
+                params![blob(&[0.0, 1.0])],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(nearest, "b");
+        let kept: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM description_vec WHERE model_id = ?",
+                params![m],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 2, "the damaged one is dropped to be embedded again");
+        let leftovers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name IN
+                     ('description_vec_blob', 'description_vec_v11', 'description_vec_2', 'description_vec_3')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn deleting_a_model_takes_its_vector_rows_with_it() {
+        let conn = catalog_at_11();
+        apply_migrations(&conn).unwrap();
+        for (name, server) in [("a", "s"), ("b", "s")] {
+            conn.execute(
+                "INSERT INTO embedding_model (name, server, dims, created_at) VALUES (?, ?, 2, 'now')",
+                params![name, server],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO description_vec VALUES ('x', 1, 'now'), ('y', 1, 'now'), ('x', 2, 'now');",
+        )
+        .unwrap();
+        // The pair is unique, and a vector can't point at a model that isn't there.
+        assert!(conn
+            .execute(
+                "INSERT INTO embedding_model (name, server, dims, created_at) VALUES ('a', 's', 2, 'now')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute("INSERT INTO description_vec VALUES ('z', 99, 'now')", [])
+            .is_err());
+        conn.execute("DELETE FROM embedding_model WHERE id = 1", [])
+            .unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM description_vec", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 1, "only model 2's vector is left");
     }
 }
