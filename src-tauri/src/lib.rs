@@ -2,7 +2,6 @@ mod collection;
 mod curation;
 mod db;
 mod describe;
-mod gestures;
 mod history;
 mod ingest;
 mod library;
@@ -1765,9 +1764,6 @@ pub fn run() {
             preferences::restate_catalog_paths(&prefs, store.root(), &db_path);
             let retention_days = prefs.get_int(preferences::RETENTION_DAYS).unwrap_or(30);
             purge_expired_on_start(db.clone(), store.clone(), retention_days);
-
-            #[cfg(target_os = "macos")]
-            crate::gestures::force_touch::install(app.handle().clone());
 
             let palette_handle = app.handle().clone();
             let palette_db = db.clone();

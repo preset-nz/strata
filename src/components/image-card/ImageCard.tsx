@@ -1,5 +1,4 @@
 import { Thumbnail } from "@/features/contact-sheet/Thumbnail"
-import { useHardPress } from "@/lib/use-hard-press"
 import { cn } from "@/lib/utils"
 import { ColourLabelSwatch } from "./ColourLabelSwatch"
 import type { ColourLabel } from "./colour-label"
@@ -18,7 +17,6 @@ type Props = {
   badge?: React.ReactNode
   onFavouriteToggle?: () => void
   onColourLabelChange?: (next: ColourLabel | null) => void
-  onActivate?: () => void
   onSelect?: (e: React.MouseEvent) => void
 }
 
@@ -34,15 +32,12 @@ export function ImageCard({
   badge,
   onFavouriteToggle,
   onColourLabelChange,
-  onActivate,
   onSelect,
 }: Props) {
-  const pressRef = useHardPress<HTMLDivElement>(onActivate)
   const dragProps = useDraggableCard({ id: id ?? "" })
   const dragHandlers = draggable && id ? dragProps : null
   return (
     <div
-      ref={pressRef}
       {...(dragHandlers ?? {})}
       className={cn(
         "group/card relative flex h-full w-full cursor-pointer flex-col",

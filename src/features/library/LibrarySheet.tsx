@@ -13,6 +13,7 @@ import { putRows } from "@/features/curation/marks"
 import { Quickview } from "@/features/quickview/Quickview"
 import type { Orientation } from "@/lib/orientation"
 import type { Vga16Bucket } from "@/lib/vga16"
+import { useQuickview } from "@/stores/quickview"
 import { selectedImageIds, useSelection } from "@/stores/selection"
 import type { ImportedRow } from "../contact-sheet/api"
 import { listImages, type SortDirection } from "./api"
@@ -77,7 +78,6 @@ export function LibrarySheet({
   const [items, setItems] = useState<Cell[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [quickviewIndex, setQuickviewIndex] = useState<number | null>(null)
   const loadingRef = useRef(false)
   const offsetRef = useRef(0)
   const queryRef = useRef({
@@ -97,6 +97,17 @@ export function LibrarySheet({
   const { selection, selectImage, toggleImage, selectImages } = useSelection()
   const selectedIds = selectedImageIds(selection)
   const moveToTrash = useMoveToTrash()
+  const quickviewId = useQuickview((s) => s.openId)
+  const quickviewIndex =
+    quickviewId === null ? -1 : items.findIndex((c) => c.key === quickviewId)
+  const closeQuickview = useQuickview((s) => s.close)
+  const openQuickview = useQuickview((s) => s.open)
+  // An image that is no longer in the grid (trashed, filtered out) leaves
+  // nothing to show; so does leaving the library.
+  useEffect(() => {
+    if (quickviewId !== null && quickviewIndex < 0) closeQuickview()
+  }, [quickviewId, quickviewIndex, closeQuickview])
+  useEffect(() => closeQuickview, [closeQuickview])
 
   const loadNext = useCallback(async () => {
     if (loadingRef.current || !hasMore) return
@@ -294,21 +305,17 @@ export function LibrarySheet({
               filename={it.filename}
               status={it.status}
               selected={selectedIds.includes(it.key)}
-              onActivate={() => {
-                selectImage(it.row.id)
-                setQuickviewIndex(idx)
-              }}
               onSelect={(e) => clickCard(e, idx, it.row.id)}
             />
           </CardContextMenu>
         )}
       />
-      {quickviewIndex !== null && (
+      {quickviewIndex >= 0 && (
         <Quickview
           items={items}
           index={quickviewIndex}
-          onClose={() => setQuickviewIndex(null)}
-          onIndexChange={setQuickviewIndex}
+          onClose={closeQuickview}
+          onIndexChange={(i) => openQuickview(items[i].key)}
         />
       )}
       <SnackbarViewport />
