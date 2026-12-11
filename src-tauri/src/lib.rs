@@ -565,10 +565,20 @@ fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>)
 /// The ranked hits for a typed query: words first, then what only matches
 /// the meaning. `None` when nothing searchable was typed. Embedding the query
 /// is a blocking request, so this runs off the main thread.
-async fn ranked_hits(state: &AppState, query: Option<&str>) -> Result<Option<Vec<String>>, String> {
+///
+/// The meaning tier is held to the same library filters as the list
+/// (`where_sql`, `where_bound` from `build_where`), so its cap counts only
+/// images that can appear.
+async fn ranked_hits(
+    state: &AppState,
+    query: Option<&str>,
+    where_sql: &str,
+    where_bound: &[rusqlite::types::Value],
+) -> Result<Option<Vec<String>>, String> {
     let Some(typed) = query.map(str::to_string) else {
         return Ok(None);
     };
+    let (where_sql, where_bound) = (where_sql.to_string(), where_bound.to_vec());
     let (db, prefs, cache) = (
         state.db.clone(),
         state.prefs.clone(),
@@ -578,7 +588,16 @@ async fn ranked_hits(state: &AppState, query: Option<&str>) -> Result<Option<Vec
         if search::match_query(&typed).is_none() {
             return Ok(None);
         }
-        let meaning = describe::meaning_hits(&db, &prefs, &cache, &typed);
+        let meaning = describe::meaning_hits(
+            &db,
+            &prefs,
+            &cache,
+            &typed,
+            describe::vector::Filters {
+                where_sql: &where_sql,
+                bound: &where_bound,
+            },
+        );
         let conn = db.0.lock().unwrap();
         search::candidates(&conn, &typed, &meaning).map_err(|e| e.to_string())
     })
@@ -748,8 +767,6 @@ async fn list_images(
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
 
-    let hits = ranked_hits(&state, query.as_deref()).await?;
-    let (join_sql, mut bound) = search_join(hits.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -768,6 +785,8 @@ async fn list_images(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
     // A search ranks by relevance; the sort control applies to browsing.
     let order = if join_sql.is_empty() {
@@ -1039,8 +1058,6 @@ async fn library_count(
         .map(|o| allowed_orientations(o))
         .unwrap_or_default();
     let deleted = resolve_deleted(include_deleted, only_deleted);
-    let hits = ranked_hits(&state, query.as_deref()).await?;
-    let (join_sql, mut bound) = search_join(hits.as_deref());
     let filter_labels = labels
         .as_ref()
         .map(|l| allowed_labels(l))
@@ -1059,6 +1076,8 @@ async fn library_count(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
 
     let sql = format!("SELECT COUNT(*) FROM images i{join_sql}{where_sql}");
@@ -1212,11 +1231,11 @@ fn purge_one(
         "DELETE FROM generation_output WHERE image_id = ?",
         "DELETE FROM provenance_checked WHERE image_id = ?",
         "DELETE FROM image_description WHERE image_id = ?",
-        "DELETE FROM description_vec WHERE image_id = ?",
         "DELETE FROM images WHERE id = ?",
     ] {
         conn.execute(sql, params![id]).map_err(|e| e.to_string())?;
     }
+    describe::vector::remove(conn, id).map_err(|e| e.to_string())?;
 
     let binary = store.root().join(&store_path);
     remove_quiet(&binary);

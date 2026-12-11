@@ -1,12 +1,15 @@
 //! Search by meaning: one vector per image, made from its description and
 //! tags by the user's embedding model, and nearest-neighbour lookup.
 //!
-//! Vectors are little-endian `f32` BLOBs in `description_vec` (migration 9),
-//! each with the model that made it, and the lookup is a cosine scan in
-//! Rust: at about 10k images that is a few milliseconds of arithmetic, and
-//! it keeps a C extension out of the build (no `sqlite-vec`). A vector made
-//! by another model than the one set now is stale: search stays on words
-//! until `embed_pending` has made them again.
+//! The vectors live in `sqlite-vec` `vec0` tables keyed by image id, one table
+//! per dimension count (`description_vec_<dims>`: a `vec0` column has a fixed
+//! width, and a new Search model can change it). `description_vec` is the
+//! side table that records, per image, the model that made the vector and its
+//! dimensions. A vector made by another model than the one set now is stale:
+//! search stays on words until `embed_pending` has made them again.
+//!
+//! The nearest-neighbour query runs in SQL, joined with the library filters,
+//! so the cap applies to the filtered images (`nearest`).
 
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
@@ -15,13 +18,14 @@ use std::time::Duration;
 use anyhow::Result;
 use chrono::Utc;
 use preset_agent_kit::client::Http;
-use rusqlite::{params, Connection};
+use rusqlite::types::Value;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 use crate::db::Db;
 
-/// Below this cosine similarity an image doesn't match the meaning of the
-/// query. A starting value, to be tuned on real photos with the recommended
-/// embedder (handover, 2026-12-11).
+/// Below this cosine similarity (above `1 - MEANING_FLOOR` cosine distance) an
+/// image doesn't match the meaning of the query. A starting value, to be
+/// tuned on real photos with the recommended embedder (handover, 2026-12-11).
 pub const MEANING_FLOOR: f32 = 0.5;
 
 /// At most this many meaning-only hits join a result: the nearest ones.
@@ -69,25 +73,98 @@ fn to_blob(vector: &[f32]) -> Vec<u8> {
     vector.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn from_blob(blob: &[u8]) -> Vec<f32> {
-    blob.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes(*c))
-        .collect()
+fn table(dims: i64) -> String {
+    format!("description_vec_{dims}")
+}
+
+fn table_exists(conn: &Connection, dims: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = ?)",
+        params![table(dims)],
+        |r| r.get(0),
+    )?)
+}
+
+/// Creates the `vec0` table for vectors of `dims` numbers, if it isn't there.
+fn ensure_table(conn: &Connection, dims: i64) -> Result<()> {
+    conn.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS {} USING vec0(
+             image_id TEXT PRIMARY KEY,
+             embedding float[{dims}] distance_metric=cosine
+         )",
+        table(dims)
+    ))?;
+    Ok(())
+}
+
+/// Forgets an image's vector and its record.
+pub fn remove(conn: &Connection, image_id: &str) -> Result<()> {
+    let dims: Option<i64> = conn
+        .query_row(
+            "SELECT dims FROM description_vec WHERE image_id = ?",
+            params![image_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(dims) = dims {
+        if table_exists(conn, dims)? {
+            conn.execute(
+                &format!("DELETE FROM {} WHERE image_id = ?", table(dims)),
+                params![image_id],
+            )?;
+        }
+        conn.execute(
+            "DELETE FROM description_vec WHERE image_id = ?",
+            params![image_id],
+        )?;
+    }
+    Ok(())
+}
+
+/// Migration 11: copies the BLOB vectors of migration 9 into `vec0` tables
+/// and drops the old table. A vector whose length doesn't match its recorded
+/// dimensions is dropped with its record, so the image is embedded again.
+pub fn move_blobs(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM description_vec WHERE image_id IN
+             (SELECT image_id FROM description_vec_blob WHERE length(embedding) <> dims * 4)",
+        [],
+    )?;
+    let all: Vec<i64> = conn
+        .prepare("SELECT DISTINCT dims FROM description_vec")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for dims in all {
+        ensure_table(conn, dims)?;
+        conn.execute(
+            &format!(
+                "INSERT INTO {} (image_id, embedding)
+                 SELECT b.image_id, b.embedding FROM description_vec_blob b
+                   JOIN description_vec d ON d.image_id = b.image_id
+                  WHERE d.dims = ?",
+                table(dims)
+            ),
+            params![dims],
+        )?;
+    }
+    conn.execute_batch("DROP TABLE description_vec_blob")?;
+    Ok(())
 }
 
 fn store(conn: &Connection, image_id: &str, model: &str, vector: &[f32]) -> Result<()> {
+    let dims = vector.len() as i64;
+    remove(conn, image_id)?;
+    ensure_table(conn, dims)?;
     conn.execute(
-        "INSERT OR REPLACE INTO description_vec (image_id, model, dims, embedding, embedded_at)
-         VALUES (?, ?, ?, ?, ?)",
-        params![
-            image_id,
-            model,
-            vector.len() as i64,
-            to_blob(vector),
-            Utc::now()
-        ],
+        &format!(
+            "INSERT INTO {} (image_id, embedding) VALUES (?, ?)",
+            table(dims)
+        ),
+        params![image_id, to_blob(vector)],
+    )?;
+    conn.execute(
+        "INSERT INTO description_vec (image_id, model, dims, embedded_at) VALUES (?, ?, ?, ?)",
+        params![image_id, model, dims, Utc::now()],
     )?;
     Ok(())
 }
@@ -98,11 +175,7 @@ fn store(conn: &Connection, image_id: &str, model: &str, vector: &[f32]) -> Resu
 pub fn embed_image(db: &Db, embedder: &dyn Embedder, model: &str, image_id: &str) -> Result<()> {
     let text = embedding_text(&db.0.lock().unwrap(), image_id)?;
     let Some(text) = text else {
-        db.0.lock().unwrap().execute(
-            "DELETE FROM description_vec WHERE image_id = ?",
-            params![image_id],
-        )?;
-        return Ok(());
+        return remove(&db.0.lock().unwrap(), image_id);
     };
     let vectors = embedder
         .embed(model, &[&text])
@@ -165,47 +238,67 @@ pub fn embed_pending(db: &Db, embedder: &dyn Embedder, model: &str) -> Result<us
     Ok(made)
 }
 
-/// Cosine similarity; 0 for vectors of different length or no length.
-pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
-    for (x, y) in a.iter().zip(b) {
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
-    }
+/// The library filters a meaning search is held to: the `WHERE` clause
+/// `build_where` made over `images i`, with its bound values. Empty for no
+/// filter.
+#[derive(Clone, Copy)]
+pub struct Filters<'a> {
+    pub where_sql: &'a str,
+    pub bound: &'a [Value],
+}
+
+#[cfg(test)]
+impl Filters<'_> {
+    pub const NONE: Filters<'static> = Filters {
+        where_sql: "",
+        bound: &[],
+    };
 }
 
 /// The images whose vector from `model` is nearest `query` and at least
-/// `floor` similar, nearest first, at most `cap`.
+/// `floor` similar (cosine), that also pass `filters`, nearest first, at most
+/// `cap`. The filters apply before the cap, so a narrowed library still gets
+/// its fifty nearest.
+///
+/// `vec0`'s own k-nearest query is limited to 4096 neighbours and filters
+/// after picking them, so this scans the `vec0` table with
+/// `vec_distance_cosine` instead and lets SQLite filter, sort and limit.
 pub fn nearest(
     conn: &Connection,
     model: &str,
     query: &[f32],
     floor: f32,
     cap: usize,
+    filters: Filters,
 ) -> Result<Vec<(String, f32)>> {
-    let mut stmt =
-        conn.prepare("SELECT image_id, embedding FROM description_vec WHERE model = ?")?;
-    let mut hits: Vec<(String, f32)> = Vec::new();
-    let mut rows = stmt.query(params![model])?;
-    while let Some(row) = rows.next()? {
-        let id: String = row.get(0)?;
-        let blob: Vec<u8> = row.get(1)?;
-        let score = cosine(query, &from_blob(&blob));
-        if score >= floor {
-            hits.push((id, score));
-        }
+    let dims = query.len() as i64;
+    if dims == 0 || !table_exists(conn, dims)? {
+        return Ok(Vec::new());
     }
-    hits.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    hits.truncate(cap);
+    let joiner = if filters.where_sql.is_empty() {
+        " WHERE"
+    } else {
+        " AND"
+    };
+    let sql = format!(
+        "SELECT i.id, vec_distance_cosine(v.embedding, ?) AS dist
+           FROM images i
+           JOIN description_vec d ON d.image_id = i.id AND d.model = ? AND d.dims = {dims}
+           JOIN {} v ON v.image_id = i.id{}{joiner} dist <= ?
+          ORDER BY dist, i.id LIMIT ?",
+        table(dims),
+        filters.where_sql,
+    );
+    let mut bound: Vec<Value> = vec![Value::Blob(to_blob(query)), Value::Text(model.to_string())];
+    bound.extend(filters.bound.iter().cloned());
+    bound.push(Value::Real(f64::from(1.0 - floor)));
+    bound.push(Value::Integer(cap as i64));
+    let mut stmt = conn.prepare(&sql)?;
+    let hits = stmt
+        .query_map(params_from_iter(bound.iter()), |r| {
+            Ok((r.get::<_, String>(0)?, 1.0 - r.get::<_, f64>(1)? as f32))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(hits)
 }
 

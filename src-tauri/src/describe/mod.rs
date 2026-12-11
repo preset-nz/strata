@@ -513,12 +513,13 @@ pub fn embedding_model(prefs: &Preferences) -> String {
 /// search by meaning is off, the Search model changed and the vectors are
 /// still the old model's, the query is shorter than three characters, or the
 /// server doesn't answer in time. Never an error: search carries on with
-/// words alone.
+/// words alone. Only images that pass `filters` count towards the cap.
 pub fn meaning_hits(
     db: &Db,
     prefs: &Preferences,
     cache: &Arc<vector::QueryCache>,
     typed: &str,
+    filters: vector::Filters,
 ) -> Vec<String> {
     let typed = typed.trim();
     let Some(s) = settings(prefs) else {
@@ -547,6 +548,7 @@ pub fn meaning_hits(
         &query,
         vector::MEANING_FLOOR,
         vector::MEANING_CAP,
+        filters,
     )
     .map(|hits| hits.into_iter().map(|(id, _)| id).collect())
     .unwrap_or_default()

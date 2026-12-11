@@ -11,11 +11,11 @@ sha256 = "0fd484d662eaf35b074db66082c1d83771d74e9f6b57f6d31e156ab9e85e5e98"
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "1b6423c7aaa5870ef61da3eb4a000681c075a4a9eb4343ec8791de1b4940b40c"
+sha256 = "e51a232eb48fabd278cda0cc2568b5de1d51fb6f2a53fa9371a7464d26760310"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "a2b0b45459bd1a3971c7731aa0710ee786b43c6f4e39818cdbf2fadbad74b4f5"
+sha256 = "f3e8ee6e48514ea0f5fa5a9ee85b6711cfa7201fa440891edf22c4fd5a73bafa"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2615,6 +2615,14 @@ name = "soup3-sys"
 version = "0.9.0"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "sqlite-vec"
+version = "0.1.9"
+source = "registry"
+declared = "MIT/Apache-2.0"
 scope = "shipped"
 
 [[packages]]

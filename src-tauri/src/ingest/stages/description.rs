@@ -126,7 +126,10 @@ pub fn run<M: Model>(
             Err(Failure::Looping) => reason = UNREADABLE,
             Err(Failure::Time) => reason = TOO_SLOW,
             Err(Failure::Cancelled) => return Err(Stop::Cancelled),
-            Err(Failure::Http(message)) => return Err(Stop::Server(message)),
+            Err(Failure::Http(message) | Failure::Unreachable(message)) => {
+                return Err(Stop::Server(message))
+            }
+            Err(_) => reason = UNREADABLE,
         }
     }
     write_failed(&db.0.lock().unwrap(), image_id, &cfg.model, reason)?;

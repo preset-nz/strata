@@ -86,7 +86,15 @@ fn nearest_ranks_by_cosine_and_the_floor_and_cap_cut() {
     let conn = db.0.lock().unwrap();
     let query = [1.0, 0.0, 0.0];
 
-    let hits = nearest(&conn, "m", &query, MEANING_FLOOR, MEANING_CAP).unwrap();
+    let hits = nearest(
+        &conn,
+        "m",
+        &query,
+        MEANING_FLOOR,
+        MEANING_CAP,
+        Filters::NONE,
+    )
+    .unwrap();
     // The pure sea image is exact; the sea-and-city one is about 0.82 away;
     // bread and soup is orthogonal and falls under the floor.
     assert_eq!(
@@ -96,15 +104,21 @@ fn nearest_ranks_by_cosine_and_the_floor_and_cap_cut() {
     assert!(hits[0].1 > 0.99 && hits[1].1 > MEANING_FLOOR && hits[1].1 < hits[0].1);
 
     assert_eq!(
-        nearest(&conn, "m", &query, 0.9, MEANING_CAP).unwrap().len(),
+        nearest(&conn, "m", &query, 0.9, MEANING_CAP, Filters::NONE)
+            .unwrap()
+            .len(),
         1
     );
     assert_eq!(
-        nearest(&conn, "m", &query, -1.0, 1).unwrap().len(),
+        nearest(&conn, "m", &query, -1.0, 1, Filters::NONE)
+            .unwrap()
+            .len(),
         1,
         "cap"
     );
-    assert!(nearest(&conn, "other", &query, -1.0, 9).unwrap().is_empty());
+    assert!(nearest(&conn, "other", &query, -1.0, 9, Filters::NONE)
+        .unwrap()
+        .is_empty());
     drop(conn);
     std::fs::remove_dir_all(dir).ok();
 }
@@ -157,8 +171,77 @@ fn catching_up_embeds_only_what_is_missing_and_an_edit_replaces_one() {
         .unwrap();
     embed_image(&db, &embedder, "m", &id(2)).unwrap();
     let conn = db.0.lock().unwrap();
-    let hits = nearest(&conn, "m", &[1.0, 0.0, 0.0], MEANING_FLOOR, 9).unwrap();
+    let hits = nearest(
+        &conn,
+        "m",
+        &[1.0, 0.0, 0.0],
+        MEANING_FLOOR,
+        9,
+        Filters::NONE,
+    )
+    .unwrap();
     assert!(hits.iter().any(|h| h.0 == id(2)), "the edit moved it");
+    drop(conn);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn the_cap_counts_only_filtered_images() {
+    // 60 images, all well above the floor, the nearest first. The last ten
+    // are landscape: unfiltered, the cap of 50 never reaches them.
+    let texts: Vec<String> = (0..60).map(|i| format!("dolphin {i}")).collect();
+    let (db, dir) = catalog(&texts.iter().map(String::as_str).collect::<Vec<_>>());
+    let conn = db.0.lock().unwrap();
+    for i in 0..60 {
+        conn.execute(
+            "UPDATE images SET orientation = ? WHERE id = ?",
+            params![if i >= 50 { "landscape" } else { "portrait" }, id(i)],
+        )
+        .unwrap();
+        store(&conn, &id(i), "m", &[1.0, i as f32 * 0.01, 0.0]).unwrap();
+    }
+    let query = [1.0, 0.0, 0.0];
+    let all = nearest(
+        &conn,
+        "m",
+        &query,
+        MEANING_FLOOR,
+        MEANING_CAP,
+        Filters::NONE,
+    )
+    .unwrap();
+    assert_eq!(all.len(), 50);
+    assert!(all.iter().all(|h| h.0 < id(50)), "unfiltered stops at 50");
+
+    let bound = [Value::Text("landscape".into())];
+    let filters = Filters {
+        where_sql: " WHERE i.orientation = ?",
+        bound: &bound,
+    };
+    let hits = nearest(&conn, "m", &query, MEANING_FLOOR, MEANING_CAP, filters).unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.0.clone()).collect::<Vec<_>>(),
+        (50..60).map(id).collect::<Vec<_>>(),
+        "the ten landscape images, nearest first"
+    );
+    drop(conn);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_new_model_with_other_dimensions_replaces_the_vector_and_remove_forgets_it() {
+    let (db, dir) = catalog(&["dolphin"]);
+    let conn = db.0.lock().unwrap();
+    store(&conn, &id(0), "a", &[1.0, 0.0, 0.0]).unwrap();
+    store(&conn, &id(0), "b", &[1.0, 0.0]).unwrap();
+    let left: i64 = conn
+        .query_row("SELECT COUNT(*) FROM description_vec_3", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0, "the three-number vector is gone");
+    let n = |q: &[f32]| nearest(&conn, "b", q, 0.0, 9, Filters::NONE).unwrap().len();
+    assert_eq!((n(&[1.0, 0.0]), n(&[1.0, 0.0, 0.0])), (1, 0));
+    remove(&conn, &id(0)).unwrap();
+    assert_eq!(n(&[1.0, 0.0]), 0);
     drop(conn);
     std::fs::remove_dir_all(dir).ok();
 }
@@ -247,9 +330,23 @@ fn meaning_hits_is_empty_while_stale_and_offline() {
         .unwrap();
     let cache = Arc::new(QueryCache::default());
     // Vectors from "old", the model set is "new": words only, no request.
-    assert!(crate::describe::meaning_hits(&db, &prefs, &cache, "animals in the sea").is_empty());
+    assert!(crate::describe::meaning_hits(
+        &db,
+        &prefs,
+        &cache,
+        "animals in the sea",
+        Filters::NONE
+    )
+    .is_empty());
     // Re-embedded, but the server is gone: still empty, no panic, no error.
     embed_pending(&db, &Scripted::new(0.0), "new").unwrap();
-    assert!(crate::describe::meaning_hits(&db, &prefs, &cache, "animals in the sea").is_empty());
+    assert!(crate::describe::meaning_hits(
+        &db,
+        &prefs,
+        &cache,
+        "animals in the sea",
+        Filters::NONE
+    )
+    .is_empty());
     std::fs::remove_dir_all(dir).ok();
 }

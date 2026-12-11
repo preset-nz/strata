@@ -43,6 +43,7 @@ preset-preferences = { version = "0.2", features = ["tauri"] }
 preset-app-kit = "0.1.9"
 preset-agent-kit = "0.2"
 sys-locale = "0.3"
+sqlite-vec = "0.1.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
