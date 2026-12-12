@@ -11,11 +11,11 @@ sha256 = "93496aef0ff21734102f7f4294a50a677d93ec378ecf97a917ddfd55761c2617"
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "96a871d184b15adcf10dc57339edca3300f5a4dd253064503b2bf22d7c44c070"
+sha256 = "ef0342c2faa8da8d9514e9b9e5c5fedba56983ecfd001f726f6d630066c6e70e"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "50e15e19c93cab08280b1752fa6cbc3bbf5e09f995b6d9adc86e31b2f7b782c0"
+sha256 = "e7f2d8c51c7d195f5f4233d00e7f377d9b1b7d5063e398f30d3845cc78b687ea"
 
 [[packages]]
 ecosystem = "cargo"
