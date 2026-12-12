@@ -19,7 +19,7 @@ what kind of image it is (photo, drawing, render, scan, micrograph) and its styl
 the main shapes, colours and textures; the mood or feeling it gives (for example calm, eerie, playful, unsettling)>\", \
 \"tags\": [\"<at most 12 lowercase single words or short nouns a person might search for: \
 objects, animals, people (by role, never by name), materials, place, season, activity, colours, text visible>\"], \
-\"kind\": \"<one of: photo, screenshot, document, illustration, render>\"}\n\
+\"kind\": \"<the kind of image in one or two plain words, such as photo, screenshot, document, illustration, render, scan, micrograph>\"}\n\
 Name only what you can see. Write in English.";
 
 /// The German description, from the English one: the proof of concept's
@@ -49,14 +49,13 @@ pub const MAX_TOKENS: u32 = 650;
 /// Tags kept from an answer, in the model's order.
 pub const MAX_TAGS: usize = 12;
 
-/// The kinds an answer may name.
-pub const KINDS: [&str; 5] = ["photo", "illustration", "screenshot", "document", "render"];
-
 /// What the model said about one image, cleaned up.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Described {
     pub description: String,
     pub tags: Vec<String>,
+    /// The kind of image in the model's own words, lowercased; may be empty.
+    /// An open word: a fixed list failed images whose kind fell outside it.
     pub kind: String,
 }
 
@@ -69,8 +68,6 @@ pub enum ParseError {
     NotJson(String),
     #[error("the answer had no description")]
     NoDescription,
-    #[error("the answer named an unknown kind: {0}")]
-    UnknownKind(String),
 }
 
 #[derive(Deserialize)]
@@ -96,9 +93,6 @@ pub fn parse(reply: &str, finish: Option<&str>) -> Result<Described, ParseError>
         return Err(ParseError::NoDescription);
     }
     let kind = raw.kind.as_str().unwrap_or_default().trim().to_lowercase();
-    if !KINDS.contains(&kind.as_str()) {
-        return Err(ParseError::UnknownKind(kind));
-    }
     let mut tags: Vec<String> = Vec::new();
     for tag in raw.tags.as_array().into_iter().flatten() {
         let Some(tag) = tag.as_str() else { continue };
@@ -153,12 +147,11 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_kind_fails() {
-        let reply = r#"{"description":"A cat.","tags":[],"kind":"painting"}"#;
-        assert!(matches!(
-            parse(reply, None),
-            Err(ParseError::UnknownKind(_))
-        ));
+    fn any_kind_is_kept_and_none_is_empty() {
+        let reply = r#"{"description":"Cells.","tags":[],"kind":" Micrograph "}"#;
+        assert_eq!(parse(reply, None).unwrap().kind, "micrograph");
+        let reply = r#"{"description":"A cat.","tags":[]}"#;
+        assert_eq!(parse(reply, None).unwrap().kind, "");
     }
 
     #[test]
