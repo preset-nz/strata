@@ -261,10 +261,7 @@ fn two_bad_answers_record_a_failure_and_no_text() {
         bind(),
         Arc::new(move |_| {
             n.fetch_add(1, Ordering::SeqCst);
-            (
-                200,
-                chat(r#"{"description":"x","tags":[],"kind":"painting"}"#),
-            )
+            (200, chat(r#"{"description":" ","tags":[],"kind":"photo"}"#))
         }),
     );
     let last = wait(&start(&f, &base), |p| p.state == State::Idle);
