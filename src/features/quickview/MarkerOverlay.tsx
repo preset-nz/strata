@@ -70,7 +70,7 @@ export function MarkerOverlay({
                 .writeText(text)
                 .then(() => setCopied(m.hex))
             }}
-            className="pointer-events-auto absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.7),0_1px_3px_rgba(0,0,0,0.5)] transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="focus-visible:ring-ring pointer-events-auto absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.7),0_1px_3px_rgba(0,0,0,0.5)] transition-transform hover:scale-125 focus-visible:ring-2 focus-visible:outline-none"
             style={{
               left: `${m.x * 100}%`,
               top: `${m.y * 100}%`,

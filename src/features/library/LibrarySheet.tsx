@@ -50,6 +50,8 @@ type Props = {
   /** Show only this collection's images. */
   collectionId?: string | null
   query?: string
+  /** Typing has paused: whole words and meaning. False while the user types. */
+  settled?: boolean
   /** Change it to reload: membership changed, or Undo / Redo ran. */
   reloadToken?: number
   /** The context menu's Add to … submenus, given the images it acts on. */
@@ -69,6 +71,7 @@ export function LibrarySheet({
   labels,
   collectionId,
   query,
+  settled,
   reloadToken,
   groupMenus,
   projectKey,
@@ -80,6 +83,9 @@ export function LibrarySheet({
   const [error, setError] = useState<string | null>(null)
   const loadingRef = useRef(false)
   const offsetRef = useRef(0)
+  // Counts queries. An answer for an older query than the current one is
+  // dropped, so a slow search can't land over the one typed after it.
+  const queryGenRef = useRef(0)
   const queryRef = useRef({
     sort,
     direction,
@@ -90,6 +96,7 @@ export function LibrarySheet({
     collectionId,
     projectKey,
     query,
+    settled,
   })
   const pendingUndoRef = useRef<Map<string, { cell: Cell; idx: number }>>(
     new Map()
@@ -112,40 +119,45 @@ export function LibrarySheet({
   const loadNext = useCallback(async () => {
     if (loadingRef.current || !hasMore) return
     loadingRef.current = true
+    const gen = queryGenRef.current
     try {
       const opts = queryRef.current
       const rows = await listImages(offsetRef.current, PAGE_SIZE, opts)
+      if (gen !== queryGenRef.current) return
       putRows(rows)
       offsetRef.current += rows.length
       setItems((prev) => prev.concat(rows.map(toCell)))
       if (rows.length < PAGE_SIZE) setHasMore(false)
       setError(null)
     } catch (e) {
-      setError(String(e))
+      if (gen === queryGenRef.current) setError(String(e))
     } finally {
-      loadingRef.current = false
+      if (gen === queryGenRef.current) loadingRef.current = false
     }
   }, [hasMore])
 
+  // The current images stay on screen until the new query's first page
+  // arrives and replaces them in one go, so the grid doesn't blank between
+  // searches. Paging is held meanwhile (`loadingRef`), since the offset now
+  // belongs to the new query.
   const reset = useCallback(async () => {
-    loadingRef.current = false
+    const gen = ++queryGenRef.current
     offsetRef.current = 0
-    setHasMore(true)
-    setItems([])
+    loadingRef.current = true
     pendingUndoRef.current.clear()
     try {
-      loadingRef.current = true
       const opts = queryRef.current
       const rows = await listImages(0, PAGE_SIZE, opts)
+      if (gen !== queryGenRef.current) return
       putRows(rows)
       offsetRef.current = rows.length
       setItems(rows.map(toCell))
-      if (rows.length < PAGE_SIZE) setHasMore(false)
+      setHasMore(rows.length >= PAGE_SIZE)
       setError(null)
     } catch (e) {
-      setError(String(e))
+      if (gen === queryGenRef.current) setError(String(e))
     } finally {
-      loadingRef.current = false
+      if (gen === queryGenRef.current) loadingRef.current = false
       // The grid has its first rows, or is empty, or failed: nothing more is coming.
       splashReady()
     }
@@ -163,11 +175,12 @@ export function LibrarySheet({
       collectionId,
       projectKey,
       query,
+      settled,
     }
-    // The clears inside `reset` must land in the same commit that kicks off the
-    // fetch: they also zero `offsetRef`/`loadingRef`, and deferring them past an
-    // await lets a scroll-driven `loadNext` page against the old offset and
-    // concat stale-order rows onto the new query.
+    // `reset` must zero `offsetRef` and hold `loadingRef` in the same commit
+    // that kicks off the fetch: deferring that past an await lets a
+    // scroll-driven `loadNext` page against the old offset and concat
+    // stale-order rows onto the new query.
     void reset()
   }, [
     reset,
@@ -180,6 +193,7 @@ export function LibrarySheet({
     collectionId,
     projectKey,
     query,
+    settled,
     reloadToken,
   ])
 

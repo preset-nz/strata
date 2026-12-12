@@ -17,8 +17,8 @@ export function FavouriteToggle({ isFavourite, onToggle }: Props) {
         onToggle()
       }}
       className={cn(
-        "inline-flex size-4 items-center justify-center rounded-sm outline-none transition-opacity",
-        "focus-visible:ring-1 focus-visible:ring-ring",
+        "inline-flex size-4 items-center justify-center rounded-sm transition-opacity outline-none",
+        "focus-visible:ring-ring focus-visible:ring-1",
         isFavourite
           ? "text-red-500 opacity-100"
           : "text-muted-foreground/60 opacity-0 group-hover/card:opacity-100"

@@ -31,11 +31,11 @@ const Vga16BucketRenderer: FieldRenderer = ({ field, value, view }) => {
           {hex ? (
             <span
               aria-hidden
-              className="inline-block size-4 shrink-0 border border-border"
+              className="border-border inline-block size-4 shrink-0 border"
               style={{ backgroundColor: hex }}
             />
           ) : (
-            <span className="inline-block size-4 shrink-0 border border-border border-dashed" />
+            <span className="border-border inline-block size-4 shrink-0 border border-dashed" />
           )}
           <span className="text-foreground text-xs">
             {label ?? <span className="text-muted-foreground">—</span>}
@@ -56,11 +56,11 @@ const ColourLabelRenderer: FieldRenderer = ({ field, value, view }) => {
           {swatch ? (
             <span
               aria-hidden
-              className="inline-block size-4 shrink-0 border border-border"
+              className="border-border inline-block size-4 shrink-0 border"
               style={{ backgroundColor: swatch }}
             />
           ) : (
-            <span className="inline-block size-4 shrink-0 border border-border border-dashed" />
+            <span className="border-border inline-block size-4 shrink-0 border border-dashed" />
           )}
           <span className="text-foreground text-xs capitalize">
             {colour ?? <span className="text-muted-foreground">—</span>}
@@ -143,7 +143,7 @@ const KeywordsRenderer: FieldRenderer = ({ field, value, view }) => {
           {list.map((kw) => (
             <span
               key={kw}
-              className="inline-flex items-center border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-foreground"
+              className="border-border bg-muted/40 text-foreground inline-flex items-center border px-1.5 py-0.5 text-[11px]"
             >
               {kw}
             </span>

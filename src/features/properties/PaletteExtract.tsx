@@ -91,13 +91,13 @@ export function PaletteExtract({ imageId }: { imageId: string }) {
           Pick how many colours to extract.
         </p>
       ) : current.error ? (
-        <p className="select-text text-destructive text-xs">{current.error}</p>
+        <p className="text-destructive text-xs select-text">{current.error}</p>
       ) : !current.swatches ? (
         <p className="text-muted-foreground text-xs">Extracting…</p>
       ) : (
         <>
           <div
-            className="flex h-4 w-full overflow-hidden border border-border"
+            className="border-border flex h-4 w-full overflow-hidden border"
             aria-hidden
           >
             {current.swatches.map((s) => (
@@ -115,7 +115,7 @@ export function PaletteExtract({ imageId }: { imageId: string }) {
               >
                 <span
                   aria-hidden
-                  className="inline-block size-4 shrink-0 border border-border"
+                  className="border-border inline-block size-4 shrink-0 border"
                   style={{ backgroundColor: s.hex }}
                 />
                 <button
@@ -130,11 +130,11 @@ export function PaletteExtract({ imageId }: { imageId: string }) {
                   type="button"
                   onClick={() => copy(lchText(s.lch))}
                   title="Copy LCh"
-                  className="truncate text-[10px] text-muted-foreground hover:underline"
+                  className="text-muted-foreground truncate text-[10px] hover:underline"
                 >
                   {lchText(s.lch)}
                 </button>
-                <span className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                <span className="text-muted-foreground ml-auto shrink-0 text-[10px] tabular-nums">
                   {(s.weight * 100).toFixed(0)}% ·{" "}
                   {VGA16_LABEL[s.bucket] ?? s.bucket}
                 </span>

@@ -58,7 +58,7 @@ export function JobProgress({ batchId, total }: Props) {
 
   return (
     <section className="mt-4">
-      <h2 className="mb-1 font-heading font-medium text-base">
+      <h2 className="font-heading mb-1 text-base font-medium">
         Batch {batchId.slice(0, 8)}
       </h2>
       {doneEvent ? (

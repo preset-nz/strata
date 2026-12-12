@@ -14,8 +14,8 @@ export function ColourLabelSwatch({ value, onChange }: Props) {
         aria-label={value ? `Colour label: ${value}` : "Set colour label"}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          "inline-flex size-4 items-center justify-center rounded-full outline-none transition-opacity",
-          "focus-visible:ring-1 focus-visible:ring-ring",
+          "inline-flex size-4 items-center justify-center rounded-full transition-opacity outline-none",
+          "focus-visible:ring-ring focus-visible:ring-1",
           value ? "opacity-100" : "opacity-0 group-hover/card:opacity-100"
         )}
       >
@@ -24,7 +24,7 @@ export function ColourLabelSwatch({ value, onChange }: Props) {
             "block size-3 rounded-full",
             value
               ? COLOUR_SWATCH[value]
-              : "border border-muted-foreground/60 border-dashed"
+              : "border-muted-foreground/60 border border-dashed"
           )}
         />
       </Popover.Trigger>
@@ -32,7 +32,7 @@ export function ColourLabelSwatch({ value, onChange }: Props) {
         <Popover.Positioner sideOffset={6} align="center">
           <Popover.Popup
             onClick={(e) => e.stopPropagation()}
-            className="z-50 flex items-center gap-1 rounded-sm border border-border bg-popover p-1.5 shadow-md outline-none"
+            className="border-border bg-popover z-50 flex items-center gap-1 rounded-sm border p-1.5 shadow-md outline-none"
           >
             {COLOUR_LABELS.map((c) => (
               <button
@@ -42,10 +42,10 @@ export function ColourLabelSwatch({ value, onChange }: Props) {
                 aria-pressed={value === c}
                 onClick={() => onChange(c)}
                 className={cn(
-                  "size-4 rounded-full outline-none transition-transform hover:scale-110",
-                  "focus-visible:ring-1 focus-visible:ring-ring",
+                  "size-4 rounded-full transition-transform outline-none hover:scale-110",
+                  "focus-visible:ring-ring focus-visible:ring-1",
                   COLOUR_SWATCH[c],
-                  value === c && "ring-2 ring-foreground/40"
+                  value === c && "ring-foreground/40 ring-2"
                 )}
               />
             ))}
@@ -54,8 +54,8 @@ export function ColourLabelSwatch({ value, onChange }: Props) {
               aria-label="clear"
               onClick={() => onChange(null)}
               className={cn(
-                "ml-1 size-4 rounded-full border border-muted-foreground/60 border-dashed outline-none transition-transform hover:scale-110",
-                "focus-visible:ring-1 focus-visible:ring-ring"
+                "border-muted-foreground/60 ml-1 size-4 rounded-full border border-dashed transition-transform outline-none hover:scale-110",
+                "focus-visible:ring-ring focus-visible:ring-1"
               )}
             />
           </Popover.Popup>

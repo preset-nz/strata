@@ -70,6 +70,7 @@ import {
   listOrientationCounts,
 } from "./features/library/api"
 import { LibrarySheet } from "./features/library/LibrarySheet"
+import { createSearchTiming } from "./features/library/search-timing"
 import { useMoveToTrash } from "./features/library/use-move-to-trash"
 import { NewProjectDialog } from "./features/projects/NewProjectDialog"
 import { ProjectList } from "./features/projects/ProjectList"
@@ -262,6 +263,9 @@ function AppShell() {
   // the first so each keystroke doesn't refetch.
   const [searchText, setSearchText] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
+  // Whether typing has paused (or Enter was pressed): the last word then
+  // matches whole and the meaning tier joins (features/library/search-timing.ts).
+  const [searchSettled, setSearchSettled] = useState(false)
   const searchRef = useRef<HTMLInputElement | null>(null)
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null)
@@ -423,10 +427,29 @@ function AppShell() {
     }
   }, [refreshCounts, queryClient])
 
+  const searchTiming = useMemo(
+    () =>
+      createSearchTiming((r) => {
+        setSearchQuery(r.query)
+        setSearchSettled(r.settled)
+      }),
+    []
+  )
   useEffect(() => {
-    const t = setTimeout(() => setSearchQuery(searchText.trim()), 150)
-    return () => clearTimeout(t)
-  }, [searchText])
+    searchTiming.type(searchText)
+    return searchTiming.cancel
+  }, [searchText, searchTiming])
+  // Enter settles the query now. The header's field takes no
+  // handler for it, so listen on the input itself.
+  useEffect(() => {
+    const input = searchRef.current
+    if (!input) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && !e.isComposing) searchTiming.enter()
+    }
+    input.addEventListener("keydown", onKey)
+    return () => input.removeEventListener("keydown", onKey)
+  }, [searchTiming])
 
   // A tag clicked in Properties: put its words in the field and run the search.
   const searchNonce = useSearchRequest((s) => s.nonce)
@@ -436,9 +459,9 @@ function AppShell() {
     leaveIngestView()
     setPanel("library")
     setSearchText(text)
-    setSearchQuery(text.trim())
+    searchTiming.jump(text)
     searchRef.current?.focus()
-  }, [searchNonce, leaveIngestView])
+  }, [searchNonce, leaveIngestView, searchTiming])
 
   const currentQuery = useMemo(
     () =>
@@ -469,7 +492,7 @@ function AppShell() {
       leaveIngestView()
       setPanel("library")
       setSearchText(q.text)
-      setSearchQuery(q.text)
+      searchTiming.jump(q.text)
       setSelectedBuckets(new Set(q.buckets))
       setSelectedOrientations(new Set(q.orientations))
       setSelectedLabels(new Set(q.labels))
@@ -478,7 +501,7 @@ function AppShell() {
       setSelectedProjectKey(q.projectKey)
       setSortState({ key: q.sort, direction: q.direction })
     },
-    [leaveIngestView, setSortState]
+    [leaveIngestView, setSortState, searchTiming.jump]
   )
   const saved = useSavedSearches(currentQuery, applyQuery)
 
@@ -674,6 +697,7 @@ function AppShell() {
       collectionId: selectedCollectionId,
       projectKey: selectedProjectKey,
       query: searchQuery,
+      settled: searchSettled,
     })
       .then((n) => {
         if (!cancelled) setQueriedCount(n)
@@ -692,6 +716,7 @@ function AppShell() {
     selectedCollectionId,
     selectedProjectKey,
     searchQuery,
+    searchSettled,
     reloadToken,
   ])
 
@@ -881,12 +906,14 @@ function AppShell() {
         reloadToken={reloadToken}
         groupMenus={groupMenus}
         query={searchQuery}
+        settled={searchSettled}
         cellSize={cardSize}
         onLibraryChanged={refreshCounts}
       />
     )
   }, [
     searchQuery,
+    searchSettled,
     labelsForQuery,
     selectedCollectionId,
     selectedProjectKey,

@@ -15,10 +15,19 @@ import {
 } from "@preset.nz/ux-kit"
 import { type KeyboardEvent, useEffect, useId, useState } from "react"
 import { useConnection } from "./connection"
-import { API_KEY, BASE_URL, EMBEDDING_MODEL, LANGUAGE, MODEL } from "./prefs"
+import {
+  API_KEY,
+  BASE_URL,
+  EMBEDDING_MODEL,
+  LANGUAGE,
+  MODEL,
+  RERANK_MODEL,
+} from "./prefs"
 import {
   RECOMMENDED_MODEL,
   RECOMMENDED_MODEL_SIZE,
+  RECOMMENDED_RERANK_MODEL,
+  RECOMMENDED_RERANK_MODEL_SIZE,
   RECOMMENDED_SEARCH_MODEL,
   RECOMMENDED_SEARCH_MODEL_SIZE,
 } from "./recommended"
@@ -129,6 +138,7 @@ function ModelField({
   models,
   recommended,
   error,
+  note,
 }: {
   label: string
   view: Parameters<FieldRenderer>[0]["view"]
@@ -136,6 +146,8 @@ function ModelField({
   models: { id: string; loaded: boolean | null }[] | null
   recommended: string
   error?: string | null
+  /** A muted line under the recommendation. */
+  note?: string
 }) {
   const { set } = usePreferenceActions()
   const value = usePreference(prefId, "")
@@ -168,6 +180,7 @@ function ModelField({
       )}
       {error && <Note>{error}</Note>}
       <Note>Recommended: {recommended}</Note>
+      {note && <Note>{note}</Note>}
     </FieldShell>
   )
 }
@@ -198,6 +211,23 @@ const SearchModelRenderer: FieldRenderer = ({ field, view }) => {
       prefId={EMBEDDING_MODEL}
       models={models}
       recommended={`${RECOMMENDED_SEARCH_MODEL}, ${RECOMMENDED_SEARCH_MODEL_SIZE}`}
+    />
+  )
+}
+
+// The agent kit's ModelSelect takes its list as a prop, so the rerankers need
+// no kit change: the list comes from `describe_rerank_models`.
+const RerankModelRenderer: FieldRenderer = ({ field, view }) => {
+  useModelLists()
+  const models = useConnection((s) => s.rerankModels)
+  return (
+    <ModelField
+      label={field.label ?? "Rerank model"}
+      view={view}
+      prefId={RERANK_MODEL}
+      models={models}
+      recommended={`${RECOMMENDED_RERANK_MODEL}, ${RECOMMENDED_RERANK_MODEL_SIZE}`}
+      note="Without one, a search for something you don't have still shows a few images."
     />
   )
 }
@@ -237,5 +267,6 @@ export function registerDescribeRenderers(): void {
   registerFieldRenderer("describe-key", KeyRenderer)
   registerFieldRenderer("describe-model", ModelRenderer)
   registerFieldRenderer("describe-search-model", SearchModelRenderer)
+  registerFieldRenderer("describe-rerank-model", RerankModelRenderer)
   registerFieldRenderer("describe-language", LanguageRenderer)
 }

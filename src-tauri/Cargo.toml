@@ -41,6 +41,6 @@ hex = "0.4"
 kamadak-exif = "0.6"
 preset-preferences = { version = "0.2", features = ["tauri"] }
 preset-app-kit = "0.1.9"
-preset-agent-kit = "0.3"
+preset-agent-kit = "0.3.1"
 sys-locale = "0.3"
 sqlite-vec = "0.1.9"

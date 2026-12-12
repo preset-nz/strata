@@ -214,10 +214,10 @@ function DaysBadge({ days }: { days: number }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-xs px-1 py-0.5 font-medium text-[9px] tabular-nums shadow-sm",
+        "inline-flex items-center rounded-xs px-1 py-0.5 text-[9px] font-medium tabular-nums shadow-sm",
         "bg-background/85 backdrop-blur-sm",
         days <= 3
-          ? "text-destructive ring-1 ring-destructive/40"
+          ? "text-destructive ring-destructive/40 ring-1"
           : "text-foreground/80"
       )}
       title={`${days} ${days === 1 ? "day" : "days"} until permanent deletion`}

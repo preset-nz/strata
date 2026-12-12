@@ -45,7 +45,7 @@ export function CollectionList({
         />
       )}
       {collections.length === 0 && !naming ? (
-        <p className="px-1 text-muted-foreground/70">
+        <p className="text-muted-foreground/70 px-1">
           Image › New Collection…, then drag images onto it
         </p>
       ) : (
@@ -90,20 +90,20 @@ export function CollectionList({
                   }}
                   className={cn(
                     "flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 pr-5 text-left transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                    "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
                     selectedId === c.id
                       ? "bg-muted text-foreground"
                       : "text-foreground hover:bg-muted/60",
-                    dropTarget === c.id && "ring-1 ring-ring",
+                    dropTarget === c.id && "ring-ring ring-1",
                     disabled && "cursor-default opacity-60 hover:bg-transparent"
                   )}
                 >
                   <Stack
                     weight="bold"
-                    className="size-3 shrink-0 text-muted-foreground"
+                    className="text-muted-foreground size-3 shrink-0"
                   />
                   <span className="flex-1 truncate">{c.name}</span>
-                  <span className="text-[10px] text-muted-foreground tabular-nums group-hover:invisible">
+                  <span className="text-muted-foreground text-[10px] tabular-nums group-hover:invisible">
                     {c.count.toLocaleString()}
                   </span>
                 </button>
@@ -113,7 +113,7 @@ export function CollectionList({
                   title="Delete (Edit › Undo brings it back)"
                   disabled={disabled}
                   onClick={() => onDelete(c)}
-                  className="absolute top-1/2 right-0.5 hidden -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:block group-hover:block"
+                  className="text-muted-foreground hover:text-foreground absolute top-1/2 right-0.5 hidden -translate-y-1/2 rounded-sm p-0.5 group-hover:block focus-visible:block"
                 >
                   <X weight="bold" className="size-3" />
                 </button>
@@ -160,7 +160,7 @@ function NameField({
           onCancel()
         }
       }}
-      className="h-6 w-full rounded-sm border border-ring bg-transparent px-1 text-xs outline-none"
+      className="border-ring h-6 w-full rounded-sm border bg-transparent px-1 text-xs outline-none"
     />
   )
 }

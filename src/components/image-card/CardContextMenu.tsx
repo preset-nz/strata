@@ -127,6 +127,6 @@ const popup =
 const separator = "my-1 h-px bg-border"
 
 const menuItem = cn(
-  "flex w-full cursor-default select-none items-center rounded-xs px-2 py-1 text-xs outline-none",
+  "flex w-full cursor-default items-center rounded-xs px-2 py-1 text-xs outline-none select-none",
   "data-[highlighted]:bg-muted data-[highlighted]:text-foreground"
 )

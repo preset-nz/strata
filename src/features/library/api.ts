@@ -34,6 +34,11 @@ export type ImagesQuery = {
   onlyDeleted?: boolean
   /** Typed keywords. While set, results are ranked by relevance. */
   query?: string
+  /**
+   * Typing has paused: the last word matches whole and the meaning tier
+   * joins. Off while the user is still typing (last word a prefix, words only).
+   */
+  settled?: boolean
 }
 
 export function listImages(
@@ -55,6 +60,7 @@ export function listImages(
     includeDeleted: opts?.includeDeleted,
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
+    settled: opts?.settled,
   })
 }
 
@@ -84,6 +90,8 @@ export type CountQuery = {
   includeDeleted?: boolean
   onlyDeleted?: boolean
   query?: string
+  /** As `ImagesQuery.settled`. */
+  settled?: boolean
 }
 
 export function deleteImages(ids: string[]): Promise<number> {
@@ -109,5 +117,6 @@ export function libraryCount(opts?: CountQuery): Promise<number> {
     includeDeleted: opts?.includeDeleted,
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
+    settled: opts?.settled,
   })
 }
