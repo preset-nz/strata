@@ -730,6 +730,23 @@ function AppShell() {
     setView({ kind: "idle" })
   }, [])
 
+  // Space opens Quickview here rather than as the menu's accelerator. Through
+  // the menu, the webview also took the key and scrolled the grid, sometimes
+  // instead of opening, and a held Space repeated the toggle. Open Quickview
+  // owns Space itself (the kit closes it), as a dialog owns its own keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== " " || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isOverlayOpen() || isTypingTarget(e.target)) return
+      if (panel !== "library") return
+      e.preventDefault()
+      if (e.repeat) return
+      toggleQuickLook(selection, anchor)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [panel, selection, anchor])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

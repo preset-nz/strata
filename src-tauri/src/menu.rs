@@ -70,10 +70,10 @@ fn commands() -> Vec<Command> {
             .menu(MenuName::View)
             .section(0)
             .unchecked(),
-        // Bare Space, like Finder's Quick Look. The webview disables it while
-        // a text field has focus (as it does F and 0-7), so Space types there.
+        // Space, like Finder's Quick Look, is a webview key (App.tsx), not this
+        // item's accelerator: as an accelerator the webview also scrolled the
+        // grid on it, and a held Space toggled Quickview open and shut.
         Command::item(QUICK_LOOK, "Quick Look")
-            .accelerator("Space")
             .menu(MenuName::View)
             .section(0)
             .disabled(),
