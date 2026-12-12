@@ -220,10 +220,10 @@ importers:
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@preset.nz/agent-kit':
         specifier: ^0.3.1
-        version: 0.3.1(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 0.3.1(@preset.nz/ux-kit@0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@preset.nz/app-kit':
         specifier: ^0.1.9
-        version: 0.1.9(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)
+        version: 0.1.9(@preset.nz/ux-kit@0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)
       '@preset.nz/facets':
         specifier: ^0.3.2
         version: 0.3.2(react@19.3.1)
@@ -231,8 +231,8 @@ importers:
         specifier: ^0.2.0
         version: 0.2.0(@preset.nz/facets@0.3.2(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)
       '@preset.nz/ux-kit':
-        specifier: ^0.1.5
-        version: 0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^0.1.6
+        version: 0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-query':
         specifier: ^5.101.0
         version: 5.108.5(@types/react@19.3.3)(react@19.3.1)
@@ -470,8 +470,8 @@ packages:
     peerDependencies:
       react: ^19
 
-  '@preset.nz/math@0.1.0':
-    resolution: {integrity: sha512-eGOJZVvox4NPtoWrolIk06GjsfDNy8OCwes3pYw6o3CDRKolGWrrwf78U733OkKexUjHVeQfi39xrbEIhsQodQ==}
+  '@preset.nz/math@0.1.1':
+    resolution: {integrity: sha512-qJExJwdVwKKuGFtdTdJTSh9IAMhWX0UkikEMCAJV0AvdvOytwaw4H6QyuGMaKLSu8g25GIisxHbNcQiSHX5G4A==}
 
   '@preset.nz/preferences@0.2.0':
     resolution: {integrity: sha512-dNyawI99kFcdhOG06PCKV+wl0doOpr0B49X/++mHirQhJRvPIdKi5LeV5JBBX6YmrHDn0eJvDMiCtRTWmwPZsg==}
@@ -480,8 +480,8 @@ packages:
       '@tauri-apps/api': ^2
       react: ^19
 
-  '@preset.nz/ux-kit@0.1.5':
-    resolution: {integrity: sha512-4DWWrVsK1Ch2urQxwkPpXbC9j/KuzEL9wZlnMbJjuqeS3bi31TtKUQKpP8gr4K9LBA1O6j+vMqvrMEUo58NUTQ==}
+  '@preset.nz/ux-kit@0.1.6':
+    resolution: {integrity: sha512-2b8wLyJWb/cVNJbUaeax1GId3RjjttPK9eD0hvEHPhGg/vql2ukztHTIz/g7mV+8eWgZ+xKOHV8YPI0M5Qui+A==}
     peerDependencies:
       react: ^19
       react-dom: ^19
@@ -1845,23 +1845,23 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@preset.nz/agent-kit@0.3.1(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
+  '@preset.nz/agent-kit@0.3.1(@preset.nz/ux-kit@0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@preset.nz/ux-kit': 0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@preset.nz/ux-kit': 0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
 
-  '@preset.nz/app-kit@0.1.9(@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)':
+  '@preset.nz/app-kit@0.1.9(@preset.nz/ux-kit@0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)':
     dependencies:
       '@tauri-apps/api': 2.13.0
       react: 19.3.1
     optionalDependencies:
-      '@preset.nz/ux-kit': 0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@preset.nz/ux-kit': 0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
   '@preset.nz/facets@0.3.2(react@19.3.1)':
     dependencies:
       react: 19.3.1
 
-  '@preset.nz/math@0.1.0': {}
+  '@preset.nz/math@0.1.1': {}
 
   '@preset.nz/preferences@0.2.0(@preset.nz/facets@0.3.2(react@19.3.1))(@tauri-apps/api@2.13.0)(react@19.3.1)':
     dependencies:
@@ -1869,7 +1869,7 @@ snapshots:
       '@tauri-apps/api': 2.13.0
       react: 19.3.1
 
-  '@preset.nz/ux-kit@0.1.5(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@preset.nz/ux-kit@0.1.6(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/geist': 5.3.0
@@ -1877,7 +1877,7 @@ snapshots:
       '@fontsource/anton': 5.3.0
       '@fontsource/ibm-plex-mono': 5.3.0
       '@phosphor-icons/react': 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@preset.nz/math': 0.1.0
+      '@preset.nz/math': 0.1.1
       '@shadcn/react': 0.3.1(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-virtual': 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1

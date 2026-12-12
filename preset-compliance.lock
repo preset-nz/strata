@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "d2f65796256b2d3cb6f4c561f2b5822b43bd3bafce05fbceb71ba2d7b1a522c2"
+sha256 = "7a3a968a699ea7ffd0a60175c678f5846834e494ffbff61c0f7d16522326a260"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
@@ -4084,7 +4084,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/math"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4100,7 +4100,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/ux-kit"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
