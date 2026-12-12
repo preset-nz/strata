@@ -20,6 +20,7 @@ pub const DESCRIBE_BASE_URL: &str = "describe.base_url";
 pub const DESCRIBE_API_KEY: &str = "describe.api_key";
 pub const DESCRIBE_MODEL: &str = "describe.model";
 pub const DESCRIBE_EMBEDDING_MODEL: &str = "describe.embedding_model";
+pub const DESCRIBE_RERANK_MODEL: &str = "describe.rerank_model";
 pub const DESCRIBE_LANGUAGE: &str = "describe.language";
 pub const DESCRIBE_AUTO: &str = "describe.auto";
 
@@ -118,6 +119,9 @@ pub fn schema(store_root: &Path, db_path: &Path) -> Schema {
                 .help("The vision model that describes images. Empty means not set."),
             pref(DESCRIBE_EMBEDDING_MODEL, "Search model", Kind::Text, "")
                 .help("The embedding model that finds images by meaning. Empty means not set."),
+            pref(DESCRIBE_RERANK_MODEL, "Rerank model", Kind::Text, "").help(
+                "The model that decides which meaning matches are real. Measured with Qwen3-Reranker-0.6B. Empty means not set.",
+            ),
             pref(
                 DESCRIBE_LANGUAGE,
                 "Language",

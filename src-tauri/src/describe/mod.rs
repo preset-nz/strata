@@ -10,6 +10,9 @@ pub mod edit;
 pub mod pass;
 pub mod prompt;
 pub mod properties;
+pub mod rerank;
+#[cfg(test)]
+pub mod test_server;
 pub mod translate;
 pub mod vector;
 
@@ -23,7 +26,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::db::Db;
 use crate::preferences::{
     DESCRIBE_API_KEY, DESCRIBE_AUTO, DESCRIBE_BASE_URL, DESCRIBE_EMBEDDING_MODEL,
-    DESCRIBE_LANGUAGE, DESCRIBE_MODEL,
+    DESCRIBE_LANGUAGE, DESCRIBE_MODEL, DESCRIBE_RERANK_MODEL,
 };
 use crate::store::StoreRoot;
 use pass::{Control, HeavyJob, Pass, Start, Timing};
@@ -354,6 +357,11 @@ pub fn embedding_models(base_url: String, api_key: String) -> Result<Vec<ModelEn
     http(base_url, api_key).embedding_models()
 }
 
+/// The rerankers the server offers. Blocking.
+pub fn rerank_models(base_url: String, api_key: String) -> Result<Vec<ModelEntry>, String> {
+    http(base_url, api_key).rerank_models()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,11 +515,18 @@ pub fn embedding_model(prefs: &Preferences) -> vector::ModelRef {
     vector::ModelRef::new(text(DESCRIBE_EMBEDDING_MODEL), text(DESCRIBE_BASE_URL))
 }
 
-/// The images that match `typed` by meaning, nearest first, or none when
-/// search by meaning is off, nothing is embedded yet, the query is shorter
-/// than three characters, or the server doesn't answer in time. Never an
-/// error: search carries on with words alone. Only images that pass `filters`
-/// count towards the cap.
+/// The Rerank model as saved now, with the server it is asked on; an empty
+/// name means meaning hits are kept by cosine alone (`rerank::fallback`).
+pub fn rerank_model(prefs: &Preferences) -> vector::ModelRef {
+    let text = |id: &str| prefs.get_text(id).unwrap_or_default().trim().to_string();
+    vector::ModelRef::new(text(DESCRIBE_RERANK_MODEL), text(DESCRIBE_BASE_URL))
+}
+
+/// The images that match `typed` by meaning with their cosine, nearest
+/// first, or none when search by meaning is off, nothing is embedded yet,
+/// the query is shorter than three characters, or the server doesn't answer
+/// in time. Never an error: search carries on with words alone. Only images
+/// that pass `filters` count towards the cap.
 ///
 /// After a change of Search model, the vectors of the model that was in use
 /// keep answering until the new one covers every described image
@@ -522,7 +537,7 @@ pub fn meaning_hits(
     cache: &Arc<vector::QueryCache>,
     typed: &str,
     filters: vector::Filters,
-) -> Vec<String> {
+) -> Vec<(String, f32)> {
     let typed = typed.trim();
     let Some(s) = settings(prefs) else {
         return Vec::new();
@@ -560,8 +575,59 @@ pub fn meaning_hits(
         vector::MEANING_CAP,
         filters,
     )
-    .map(|hits| hits.into_iter().map(|(id, _)| id).collect())
     .unwrap_or_default()
+}
+
+/// The meaning tier of a search: the images that match `typed` only by
+/// meaning (`word_hits` are taken out, so the reranker never sees them),
+/// kept by the reranker and ordered by its score; or, with no Rerank model
+/// or a reranker that can't answer, those at or above `rerank::FALLBACK_CUTOFF`
+/// by cosine. Never an error.
+pub fn meaning_tier(
+    db: &Db,
+    prefs: &Preferences,
+    queries: &Arc<vector::QueryCache>,
+    reranks: &Arc<rerank::RerankState>,
+    typed: &str,
+    filters: vector::Filters,
+    word_hits: &[String],
+) -> Vec<String> {
+    let words: std::collections::HashSet<&str> = word_hits.iter().map(String::as_str).collect();
+    let hits: Vec<(String, f32)> = meaning_hits(db, prefs, queries, typed, filters)
+        .into_iter()
+        .filter(|(id, _)| !words.contains(id.as_str()))
+        .collect();
+    let Some(s) = settings(prefs).filter(|_| !hits.is_empty()) else {
+        return Vec::new();
+    };
+    let candidates: Vec<rerank::Candidate> = {
+        let conn = db.0.lock().unwrap();
+        hits.into_iter()
+            .filter_map(|(id, cosine)| {
+                let document = vector::embedding_text(&conn, &id).ok().flatten()?;
+                Some(rerank::Candidate {
+                    id,
+                    cosine,
+                    document,
+                })
+            })
+            .collect()
+    };
+    let model = rerank_model(prefs);
+    if !model.is_empty() {
+        let reranker = Arc::new(Http::new(&s.client));
+        if let Some(ids) = rerank::rerank_meaning(
+            reranks,
+            reranker,
+            &model,
+            typed.trim(),
+            &candidates,
+            rerank::RERANK_BUDGET,
+        ) {
+            return ids;
+        }
+    }
+    rerank::fallback(&candidates)
 }
 
 /// After an edit: makes the image's vector again, on its own thread and

@@ -32,6 +32,11 @@ const extraGroups: ExtraGroup[] = [
           label: "Search model",
         },
         {
+          kind: "describe-rerank-model",
+          id: "describe-rerank-model",
+          label: "Rerank model",
+        },
+        {
           kind: "describe-language",
           id: "describe-language",
           label: "Language",

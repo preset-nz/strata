@@ -46,6 +46,8 @@ pub struct AppState {
     pub heavy_job: describe::pass::HeavyJob,
     /// Query vectors of this session, so a retyped search costs no request.
     pub query_cache: Arc<describe::vector::QueryCache>,
+    /// Rerank scores of this session, and the servers with no rerank route.
+    pub rerank_state: Arc<describe::rerank::RerankState>,
 }
 
 fn ingest_options(prefs: &Preferences) -> IngestOptions {
@@ -99,6 +101,17 @@ async fn describe_embedding_models(
     api_key: String,
 ) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
     tokio::task::spawn_blocking(move || describe::embedding_models(base_url, api_key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The rerank models at `base_url`, for the Rerank model dropdown.
+#[tauri::command]
+async fn describe_rerank_models(
+    base_url: String,
+    api_key: String,
+) -> Result<Vec<preset_agent_kit::client::ModelEntry>, String> {
+    tokio::task::spawn_blocking(move || describe::rerank_models(base_url, api_key))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -563,7 +576,9 @@ fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>)
 
 /// The ranked hits for a typed query: words first, then what only matches
 /// the meaning. `None` when nothing searchable was typed. Embedding the query
-/// is a blocking request, so this runs off the main thread.
+/// and reranking are blocking requests, so this runs off the main thread.
+/// `meaning` false answers with words alone: the app asks that way while the
+/// user is still typing, and again with `true` once the query has settled.
 ///
 /// The meaning tier is held to the same library filters as the list
 /// (`where_sql`, `where_bound` from `build_where`), so its cap counts only
@@ -571,6 +586,7 @@ fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>)
 async fn ranked_hits(
     state: &AppState,
     query: Option<&str>,
+    meaning: bool,
     where_sql: &str,
     where_bound: &[rusqlite::types::Value],
 ) -> Result<Option<Vec<String>>, String> {
@@ -578,27 +594,37 @@ async fn ranked_hits(
         return Ok(None);
     };
     let (where_sql, where_bound) = (where_sql.to_string(), where_bound.to_vec());
-    let (db, prefs, cache) = (
+    let (db, prefs, cache, reranks) = (
         state.db.clone(),
         state.prefs.clone(),
         state.query_cache.clone(),
+        state.rerank_state.clone(),
     );
     tokio::task::spawn_blocking(move || {
         if search::match_query(&typed).is_none() {
             return Ok(None);
         }
-        let meaning = describe::meaning_hits(
-            &db,
-            &prefs,
-            &cache,
-            &typed,
-            describe::vector::Filters {
-                where_sql: &where_sql,
-                bound: &where_bound,
-            },
-        );
-        let conn = db.0.lock().unwrap();
-        search::candidates(&conn, &typed, &meaning).map_err(|e| e.to_string())
+        let words = {
+            let conn = db.0.lock().unwrap();
+            search::word_hits(&conn, &typed).map_err(|e| e.to_string())?
+        };
+        let meaning = if meaning {
+            describe::meaning_tier(
+                &db,
+                &prefs,
+                &cache,
+                &reranks,
+                &typed,
+                describe::vector::Filters {
+                    where_sql: &where_sql,
+                    bound: &where_bound,
+                },
+                &words,
+            )
+        } else {
+            Vec::new()
+        };
+        Ok(Some(search::fuse(&words, &meaning)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -752,6 +778,7 @@ async fn list_images(
     include_deleted: Option<bool>,
     only_deleted: Option<bool>,
     query: Option<String>,
+    meaning: Option<bool>,
 ) -> Result<Vec<ImportedRow>, String> {
     let limit = limit.clamp(1, 1000);
     let offset = offset.max(0);
@@ -784,7 +811,14 @@ async fn list_images(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
-    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let hits = ranked_hits(
+        &state,
+        query.as_deref(),
+        meaning.unwrap_or(true),
+        &where_sql,
+        &where_bound,
+    )
+    .await?;
     let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
     // A search ranks by relevance; the sort control applies to browsing.
@@ -1047,6 +1081,7 @@ async fn library_count(
     include_deleted: Option<bool>,
     only_deleted: Option<bool>,
     query: Option<String>,
+    meaning: Option<bool>,
 ) -> Result<i64, String> {
     let filter_buckets = buckets
         .as_ref()
@@ -1075,7 +1110,14 @@ async fn library_count(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
-    let hits = ranked_hits(&state, query.as_deref(), &where_sql, &where_bound).await?;
+    let hits = ranked_hits(
+        &state,
+        query.as_deref(),
+        meaning.unwrap_or(true),
+        &where_sql,
+        &where_bound,
+    )
+    .await?;
     let (join_sql, mut bound) = search_join(hits.as_deref());
     bound.extend(where_bound);
 
@@ -1806,6 +1848,7 @@ pub fn run() {
             app.manage(AppState {
                 heavy_job,
                 query_cache: Arc::default(),
+                rerank_state: Arc::default(),
                 db,
                 store,
                 job_lock: Arc::new(AsyncMutex::new(())),
@@ -1830,6 +1873,7 @@ pub fn run() {
             describe_servers,
             describe_models,
             describe_embedding_models,
+            describe_rerank_models,
             describe_start,
             describe_language_info,
             describe_translate,
@@ -2106,6 +2150,21 @@ mod catalog_round_trip {
         std::fs::remove_dir_all(dir).ok();
     }
 
+    /// The ranked ids for a typed query: words, then the given meaning hits.
+    fn candidates(
+        conn: &rusqlite::Connection,
+        typed: &str,
+        meaning: &[String],
+    ) -> anyhow::Result<Option<Vec<String>>> {
+        if search::match_query(typed).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(search::fuse(
+            &search::word_hits(conn, typed)?,
+            meaning,
+        )))
+    }
+
     #[test]
     fn keyword_search_finds_prompt_keyword_and_filename_words() {
         let (db, dir) = catalog();
@@ -2118,7 +2177,7 @@ mod catalog_round_trip {
         let conn = db.0.lock().unwrap();
 
         let search = |typed: &str| -> Vec<ImportedRow> {
-            let hits = search::candidates(&conn, typed, &[]).unwrap();
+            let hits = candidates(&conn, typed, &[]).unwrap();
             let (join_sql, mut bound) = search_join(hits.as_deref());
             let (where_sql, where_bound) =
                 build_where(&[], &[], &[], None, None, None, DeletedFilter::HideDeleted);
@@ -2149,7 +2208,7 @@ mod catalog_round_trip {
         ingest_one(&db, &dir);
         let conn = db.0.lock().unwrap();
         // "fungal" is in no word of the catalog; the meaning search found it.
-        let hits = search::candidates(&conn, "fungal", &[IMAGE.to_string()])
+        let hits = candidates(&conn, "fungal", &[IMAGE.to_string()])
             .unwrap()
             .unwrap();
         assert_eq!(hits, [IMAGE]);
@@ -2171,7 +2230,7 @@ mod catalog_round_trip {
             )
             .unwrap();
         assert_eq!((rows.len() as i64, counted), (1, 1));
-        assert!(search::candidates(&conn, "  ", &[]).unwrap().is_none());
+        assert!(candidates(&conn, "  ", &[]).unwrap().is_none());
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }

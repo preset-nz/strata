@@ -44,3 +44,8 @@ preset-app-kit = "0.1.9"
 preset-agent-kit = "0.3"
 sys-locale = "0.3"
 sqlite-vec = "0.1.9"
+
+# agent-kit's rerank is merged but not published; drop this on the release
+# that carries it (guidance runbooks/pending-releases.md).
+[patch.crates-io]
+preset-agent-kit = { path = "../../../packages/main/agent-kit" }

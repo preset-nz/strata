@@ -444,7 +444,7 @@ fn meaning_hits_use_the_old_model_while_the_new_one_fills_and_stay_empty_offline
     cache.put(old_id, "animals in the sea", vec![1.0, 0.0, 0.0]);
     let hits =
         crate::describe::meaning_hits(&db, &prefs, &cache, "animals in the sea", Filters::NONE);
-    assert_eq!(hits, [id(0)]);
+    assert_eq!(hits.into_iter().map(|h| h.0).collect::<Vec<_>>(), [id(0)]);
     let status = crate::describe::embed_status(&prefs, &db.0.lock().unwrap()).unwrap();
     assert_eq!(
         (

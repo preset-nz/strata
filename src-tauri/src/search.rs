@@ -125,20 +125,6 @@ pub fn fuse(words: &[String], meaning: &[String]) -> Vec<String> {
     out
 }
 
-/// The ranked image ids for a typed query, or `None` when nothing
-/// searchable was typed. `meaning` is the nearest images by cosine, empty
-/// when search by meaning is off, stale or offline.
-pub fn candidates(
-    conn: &Connection,
-    typed: &str,
-    meaning: &[String],
-) -> Result<Option<Vec<String>>> {
-    if match_query(typed).is_none() {
-        return Ok(None);
-    }
-    Ok(Some(fuse(&word_hits(conn, typed)?, meaning)))
-}
-
 /// Draw Things weights a phrase as `(mist:1.3)`; the number is noise to a
 /// reader looking for "mist". Drops `:<number>` before a closing bracket.
 pub fn strip_weights(prompt: &str) -> String {

@@ -34,6 +34,8 @@ export type ImagesQuery = {
   onlyDeleted?: boolean
   /** Typed keywords. While set, results are ranked by relevance. */
   query?: string
+  /** Also look by meaning. Off while the user is still typing. */
+  meaning?: boolean
 }
 
 export function listImages(
@@ -55,6 +57,7 @@ export function listImages(
     includeDeleted: opts?.includeDeleted,
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
+    meaning: opts?.meaning,
   })
 }
 
@@ -84,6 +87,8 @@ export type CountQuery = {
   includeDeleted?: boolean
   onlyDeleted?: boolean
   query?: string
+  /** Also look by meaning, as `ImagesQuery.meaning`. */
+  meaning?: boolean
 }
 
 export function deleteImages(ids: string[]): Promise<number> {
@@ -109,5 +114,6 @@ export function libraryCount(opts?: CountQuery): Promise<number> {
     includeDeleted: opts?.includeDeleted,
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
+    meaning: opts?.meaning,
   })
 }

@@ -10,6 +10,7 @@ interface Connection {
   other: boolean
   models: ModelEntry[] | null
   embeddingModels: ModelEntry[] | null
+  rerankModels: ModelEntry[] | null
   /** The crate's sentence when nothing answers, or null. */
   error: string | null
   setOther: (other: boolean) => void
@@ -26,6 +27,7 @@ export const useConnection = create<Connection>((set, get) => ({
   other: false,
   models: null,
   embeddingModels: null,
+  rerankModels: null,
   error: null,
   setOther: (other) => set({ other }),
   loadServers: () => {
@@ -40,7 +42,12 @@ export const useConnection = create<Connection>((set, get) => ({
     if (key === listedFor) return
     listedFor = key
     const run = ++latest
-    set({ models: null, embeddingModels: null, error: null })
+    set({
+      models: null,
+      embeddingModels: null,
+      rerankModels: null,
+      error: null,
+    })
     const settle = (apply: Partial<Connection>) => {
       if (run === latest) set(apply)
     }
@@ -51,6 +58,10 @@ export const useConnection = create<Connection>((set, get) => ({
     invoke<ModelEntry[]>("describe_embedding_models", { baseUrl, apiKey }).then(
       (embeddingModels) => settle({ embeddingModels }),
       () => settle({ embeddingModels: [] })
+    )
+    invoke<ModelEntry[]>("describe_rerank_models", { baseUrl, apiKey }).then(
+      (rerankModels) => settle({ rerankModels }),
+      () => settle({ rerankModels: [] })
     )
   },
 }))
