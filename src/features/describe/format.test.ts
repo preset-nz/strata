@@ -43,6 +43,7 @@ describe("cellView", () => {
       kind: "text",
       text: "Describing 4 of 8,412 · timing the first images",
       button: "pause",
+      bar: 3 / 8412,
     })
     const later = cellView(
       at({ state: "running", done: 1203, total: 8412, seconds_left: 4 * 3600 })
@@ -60,6 +61,7 @@ describe("cellView", () => {
       kind: "text",
       text: "Describing paused · 1,204 of 8,412",
       button: "resume",
+      bar: 1204 / 8412,
     })
   })
   it("names the server when it could not unload the model", () => {
@@ -75,6 +77,14 @@ describe("cellView", () => {
     })
     expect(cellView(at({ state: "offline", total: 5 }))).toMatchObject({
       text: "Describing paused · the model server isn't answering",
+    })
+  })
+  it("draws the bar from the images done, empty before a total", () => {
+    expect(
+      cellView(at({ state: "waiting", done: 5, total: 20 }))
+    ).toMatchObject({ bar: 0.25 })
+    expect(cellView(at({ state: "offline", total: 0 }))).toMatchObject({
+      bar: 0,
     })
   })
   it("shows failures as a button when finished, and nothing when clean", () => {
