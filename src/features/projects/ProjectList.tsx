@@ -42,7 +42,7 @@ export function ProjectList({
 
   if (projects.length === 0) {
     return (
-      <p className="px-1 text-muted-foreground/70">
+      <p className="text-muted-foreground/70 px-1">
         File › New Project…, or make one in Shard or Oblique
       </p>
     )
@@ -72,11 +72,11 @@ export function ProjectList({
               }}
               className={cn(
                 "flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 pr-10 text-left transition-colors",
-                "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
                 selectedKey === p.key
                   ? "bg-muted text-foreground"
                   : "text-foreground hover:bg-muted/60",
-                dropTarget === p.key && "ring-1 ring-ring",
+                dropTarget === p.key && "ring-ring ring-1",
                 p.archived && "text-muted-foreground",
                 disabled && "cursor-default opacity-60 hover:bg-transparent"
               )}
@@ -89,11 +89,11 @@ export function ProjectList({
               ) : (
                 <Folder
                   weight="bold"
-                  className="size-3 shrink-0 text-muted-foreground"
+                  className="text-muted-foreground size-3 shrink-0"
                 />
               )}
               <span className="flex-1 truncate">{p.name}</span>
-              <span className="text-[10px] text-muted-foreground tabular-nums group-hover:invisible">
+              <span className="text-muted-foreground text-[10px] tabular-nums group-hover:invisible">
                 {p.count.toLocaleString()}
               </span>
             </button>
@@ -108,7 +108,7 @@ export function ProjectList({
                 }
                 disabled={disabled}
                 onClick={() => onFavourite(p, !p.favourite)}
-                className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground rounded-sm p-0.5"
               >
                 <Star
                   weight={p.favourite ? "fill" : "bold"}
@@ -125,7 +125,7 @@ export function ProjectList({
                 }
                 disabled={disabled}
                 onClick={() => onArchive(p, !p.archived)}
-                className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground rounded-sm p-0.5"
               >
                 {p.archived ? (
                   <ArrowCounterClockwise weight="bold" className="size-3" />
@@ -141,7 +141,7 @@ export function ProjectList({
         <button
           type="button"
           onClick={() => setShowArchived((v) => !v)}
-          className="self-start px-1 text-[10px] text-muted-foreground hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground self-start px-1 text-[10px]"
         >
           {showArchived
             ? "Hide archived"

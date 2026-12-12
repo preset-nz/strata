@@ -11,7 +11,7 @@ export function Thumbnail({ hash, filename, status }: Props) {
     return (
       <div
         title={filename}
-        className="flex h-full w-full items-center justify-center bg-muted p-1 text-center text-[10px] text-muted-foreground"
+        className="bg-muted text-muted-foreground flex h-full w-full items-center justify-center p-1 text-center text-[10px]"
       >
         no thumb
       </div>

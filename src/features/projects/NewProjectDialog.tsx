@@ -28,7 +28,7 @@ export function NewProjectDialog({ root, onCreate, onCancel }: Props) {
       role="dialog"
       aria-modal="true"
       aria-label="New Project"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-background/60 pt-24 backdrop-blur-sm"
+      className="bg-background/60 fixed inset-0 z-50 flex items-start justify-center pt-24 backdrop-blur-sm"
       onClick={(e) => {
         // Only the backdrop itself, not clicks that bubble up from the form.
         if (e.target === e.currentTarget) onCancel()
@@ -45,9 +45,9 @@ export function NewProjectDialog({ root, onCreate, onCancel }: Props) {
           e.preventDefault()
           submit()
         }}
-        className="flex w-96 flex-col gap-3 rounded-md border border-border bg-card p-4 shadow-xl"
+        className="border-border bg-card flex w-96 flex-col gap-3 rounded-md border p-4 shadow-xl"
       >
-        <h2 className="font-semibold text-sm">New Project</h2>
+        <h2 className="text-sm font-semibold">New Project</h2>
         <div className="flex flex-col gap-1 text-xs">
           <label htmlFor={nameId}>Name</label>
           <Input
@@ -67,7 +67,7 @@ export function NewProjectDialog({ root, onCreate, onCancel }: Props) {
             placeholder="Optional"
           />
         </div>
-        <p className="text-[10px] text-muted-foreground">
+        <p className="text-muted-foreground text-[10px]">
           Makes{" "}
           <span className="select-text">
             {root}/{name.trim() || "…"}

@@ -263,9 +263,9 @@ function AppShell() {
   // the first so each keystroke doesn't refetch.
   const [searchText, setSearchText] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
-  // Whether the meaning tier is asked for too: it joins once typing has
-  // settled, or on Enter (features/library/search-timing.ts).
-  const [searchMeaning, setSearchMeaning] = useState(false)
+  // Whether typing has paused (or Enter was pressed): the last word then
+  // matches whole and the meaning tier joins (features/library/search-timing.ts).
+  const [searchSettled, setSearchSettled] = useState(false)
   const searchRef = useRef<HTMLInputElement | null>(null)
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null)
@@ -431,7 +431,7 @@ function AppShell() {
     () =>
       createSearchTiming((r) => {
         setSearchQuery(r.query)
-        setSearchMeaning(r.meaning)
+        setSearchSettled(r.settled)
       }),
     []
   )
@@ -439,7 +439,7 @@ function AppShell() {
     searchTiming.type(searchText)
     return searchTiming.cancel
   }, [searchText, searchTiming])
-  // Enter asks for the meaning tier now. The header's field takes no
+  // Enter settles the query now. The header's field takes no
   // handler for it, so listen on the input itself.
   useEffect(() => {
     const input = searchRef.current
@@ -697,7 +697,7 @@ function AppShell() {
       collectionId: selectedCollectionId,
       projectKey: selectedProjectKey,
       query: searchQuery,
-      meaning: searchMeaning,
+      settled: searchSettled,
     })
       .then((n) => {
         if (!cancelled) setQueriedCount(n)
@@ -716,7 +716,7 @@ function AppShell() {
     selectedCollectionId,
     selectedProjectKey,
     searchQuery,
-    searchMeaning,
+    searchSettled,
     reloadToken,
   ])
 
@@ -889,14 +889,14 @@ function AppShell() {
         reloadToken={reloadToken}
         groupMenus={groupMenus}
         query={searchQuery}
-        meaning={searchMeaning}
+        settled={searchSettled}
         cellSize={cardSize}
         onLibraryChanged={refreshCounts}
       />
     )
   }, [
     searchQuery,
-    searchMeaning,
+    searchSettled,
     labelsForQuery,
     selectedCollectionId,
     selectedProjectKey,

@@ -1,30 +1,27 @@
-// When the library is queried while the user types. The word tier answers
-// 150 ms after the last keystroke. The meaning tier (embed the query, then
-// rerank) costs up to a second, and most half-typed queries aren't worth it,
-// so it waits until the text has been still for MEANING_SETTLE_MS, or runs at
-// once on Enter. Both tiers ask for the same query: the list gains its
-// meaning-only rows when the second answer lands.
+// When the library is queried while the user types. 150 ms after the last
+// keystroke the words answer, the last one as a prefix so results follow the
+// typing. Once the text has been still for SETTLE_MS, or at once on Enter,
+// the query is asked again as settled: the last word must match whole ("car"
+// no longer finds "carpet"), and the meaning tier (embed the query, then
+// rerank, up to a second) joins. The backend skips meaning for a query under
+// three characters (`describe::meaning_hits`).
 
-/** How long the typing must be still before the word tier answers. */
+/** How long the typing must be still before the words answer. */
 export const WORD_DELAY_MS = 150
 
-/** How long it must be still before the meaning tier joins. */
-export const MEANING_SETTLE_MS = 400
-
-/** The shortest query the backend searches by meaning (`describe::meaning_hits`). */
-const MEANING_MIN_CHARS = 3
+/** How long it must be still before the query counts as settled. */
+export const SETTLE_MS = 400
 
 export interface SearchRequest {
   /** The trimmed text the library is queried with. */
   query: string
-  /** Whether the meaning tier is asked for too. */
-  meaning: boolean
+  /** Typing has paused or Enter was pressed: whole words, and meaning too. */
+  settled: boolean
 }
 
-/** What a query asks for once nothing is pending: words, and meaning when it is long enough. */
+/** What a query asks for once nothing is pending. */
 export function settled(text: string): SearchRequest {
-  const query = text.trim()
-  return { query, meaning: [...query].length >= MEANING_MIN_CHARS }
+  return { query: text.trim(), settled: true }
 }
 
 interface Timers {
@@ -40,7 +37,7 @@ const realTimers: Timers = {
 /**
  * Turns typing into requests. `type` after each change of the text; `enter`
  * when the user presses Enter; `jump` for a query that arrives whole (a tag
- * clicked, a saved search), which runs both tiers at once. `emit` is called
+ * clicked, a saved search), which is settled at once. `emit` is called
  * with each request as its time comes; a later keystroke cancels the
  * requests still waiting.
  */
@@ -66,10 +63,10 @@ export function createSearchTiming(
       cancel()
       pending = [
         timers.set(
-          () => emit({ query: text.trim(), meaning: false }),
+          () => emit({ query: text.trim(), settled: false }),
           WORD_DELAY_MS
         ),
-        timers.set(() => emit(settled(text)), MEANING_SETTLE_MS),
+        timers.set(() => emit(settled(text)), SETTLE_MS),
       ]
     },
     enter() {

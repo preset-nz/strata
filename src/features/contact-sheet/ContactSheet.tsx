@@ -164,10 +164,10 @@ export function ContactSheet({ batchId, cellSize }: Props) {
 
   return (
     <section className="mt-4">
-      <h2 className="my-2 flex items-baseline gap-2 font-heading font-medium text-base">
+      <h2 className="font-heading my-2 flex items-baseline gap-2 text-base font-medium">
         Last import
         {done && (
-          <span className="font-normal text-muted-foreground text-sm">
+          <span className="text-muted-foreground text-sm font-normal">
             Imported {done.imported} · Skipped {done.skipped} · Failed{" "}
             {done.failed}
           </span>
@@ -213,7 +213,7 @@ export function ContactSheet({ batchId, cellSize }: Props) {
         <ul className="m-0 list-disc pl-5">
           {failedList.map((f) => (
             <li key={f.key} className="text-xs">
-              <code className="select-text rounded-sm bg-muted px-1 py-0.5 text-[11px]">
+              <code className="bg-muted rounded-sm px-1 py-0.5 text-[11px] select-text">
                 {f.filename}
               </code>{" "}
               — <span className="select-text">{f.error}</span>{" "}
@@ -249,7 +249,7 @@ function Section({
 }) {
   return (
     <div className="mb-6">
-      <h3 className="my-2 font-heading font-semibold text-[11px] text-muted-foreground uppercase tracking-[0.08em]">
+      <h3 className="font-heading text-muted-foreground my-2 text-[11px] font-semibold tracking-[0.08em] uppercase">
         {label}
       </h3>
       {children}

@@ -249,11 +249,11 @@ export function LeftRail({
                         )}
                       >
                         {selected && (
-                          <span className="size-1.5 rounded-[1px] bg-foreground" />
+                          <span className="bg-foreground size-1.5 rounded-[1px]" />
                         )}
                       </span>
                       <span
-                        className="size-3 shrink-0 rounded-[2px] border border-border/70"
+                        className="border-border/70 size-3 shrink-0 rounded-[2px] border"
                         style={{ backgroundColor: VGA16_HEX[b] }}
                       />
                     </>
@@ -315,7 +315,7 @@ export function LeftRail({
         summary={selectedBatchId ? 1 : undefined}
       >
         {batches.length === 0 ? (
-          <p className="px-1 text-muted-foreground/70">(none yet)</p>
+          <p className="text-muted-foreground/70 px-1">(none yet)</p>
         ) : (
           <ul className="flex flex-col">
             {batches.map((b) => (
@@ -399,9 +399,9 @@ function TrashRow({
         className={cn(
           "flex w-full items-center gap-2 rounded-sm px-1 py-0.5 text-left",
           "transition-[background-color,color,box-shadow,transform] duration-100",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
           over
-            ? "scale-[1.03] bg-destructive/25 text-destructive shadow-sm ring-2 ring-destructive"
+            ? "bg-destructive/25 text-destructive ring-destructive scale-[1.03] shadow-sm ring-2"
             : active
               ? "bg-muted text-foreground"
               : "text-foreground hover:bg-muted/60"
@@ -461,7 +461,7 @@ function BatchRow({
         title={batch.source_folder}
         className={cn(
           "flex w-full flex-col rounded-sm px-1 py-1 text-left transition-colors",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
           selected
             ? "bg-muted text-foreground"
             : "text-foreground hover:bg-muted/60",
@@ -470,11 +470,11 @@ function BatchRow({
       >
         <span className="flex items-center justify-between gap-2">
           <span className="truncate">{label}</span>
-          <span className="text-[10px] text-muted-foreground tabular-nums">
+          <span className="text-muted-foreground text-[10px] tabular-nums">
             {batch.image_count.toLocaleString()}
           </span>
         </span>
-        <span className="flex items-center gap-1 text-[10px] text-muted-foreground/80">
+        <span className="text-muted-foreground/80 flex items-center gap-1 text-[10px]">
           <span className="tabular-nums">{time}</span>
           <span>·</span>
           <span className="truncate">{folder}</span>
@@ -494,7 +494,7 @@ function OrientationGlyph({ orientation }: { orientation: Orientation }) {
         : "size-2.5"
   return (
     <span className="inline-flex size-3 shrink-0 items-center justify-center">
-      <span className={cn("rounded-[1px] border border-foreground/60", size)} />
+      <span className={cn("border-foreground/60 rounded-[1px] border", size)} />
     </span>
   )
 }

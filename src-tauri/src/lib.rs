@@ -577,8 +577,10 @@ fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>)
 /// The ranked hits for a typed query: words first, then what only matches
 /// the meaning. `None` when nothing searchable was typed. Embedding the query
 /// and reranking are blocking requests, so this runs off the main thread.
-/// `meaning` false answers with words alone: the app asks that way while the
-/// user is still typing, and again with `true` once the query has settled.
+/// `settled` false is the app's request while the user is still typing: words
+/// alone, the last one as a prefix. Once typing has paused, or on Enter, it
+/// asks again with `true`: the last word must match whole ("car" no longer
+/// finds "carpet"), and the meaning tier joins.
 ///
 /// The meaning tier is held to the same library filters as the list
 /// (`where_sql`, `where_bound` from `build_where`), so its cap counts only
@@ -586,7 +588,7 @@ fn search_join(hits: Option<&[String]>) -> (String, Vec<rusqlite::types::Value>)
 async fn ranked_hits(
     state: &AppState,
     query: Option<&str>,
-    meaning: bool,
+    settled: bool,
     where_sql: &str,
     where_bound: &[rusqlite::types::Value],
 ) -> Result<Option<Vec<String>>, String> {
@@ -601,14 +603,19 @@ async fn ranked_hits(
         state.rerank_state.clone(),
     );
     tokio::task::spawn_blocking(move || {
-        if search::match_query(&typed).is_none() {
+        let last = if settled {
+            search::LastWord::Whole
+        } else {
+            search::LastWord::Prefix
+        };
+        if search::match_query(&typed, last).is_none() {
             return Ok(None);
         }
         let words = {
             let conn = db.0.lock().unwrap();
-            search::word_hits(&conn, &typed).map_err(|e| e.to_string())?
+            search::word_hits(&conn, &typed, last).map_err(|e| e.to_string())?
         };
-        let meaning = if meaning {
+        let meaning = if settled {
             describe::meaning_tier(
                 &db,
                 &prefs,
@@ -778,7 +785,7 @@ async fn list_images(
     include_deleted: Option<bool>,
     only_deleted: Option<bool>,
     query: Option<String>,
-    meaning: Option<bool>,
+    settled: Option<bool>,
 ) -> Result<Vec<ImportedRow>, String> {
     let limit = limit.clamp(1, 1000);
     let offset = offset.max(0);
@@ -814,7 +821,7 @@ async fn list_images(
     let hits = ranked_hits(
         &state,
         query.as_deref(),
-        meaning.unwrap_or(true),
+        settled.unwrap_or(true),
         &where_sql,
         &where_bound,
     )
@@ -1081,7 +1088,7 @@ async fn library_count(
     include_deleted: Option<bool>,
     only_deleted: Option<bool>,
     query: Option<String>,
-    meaning: Option<bool>,
+    settled: Option<bool>,
 ) -> Result<i64, String> {
     let filter_buckets = buckets
         .as_ref()
@@ -1113,7 +1120,7 @@ async fn library_count(
     let hits = ranked_hits(
         &state,
         query.as_deref(),
-        meaning.unwrap_or(true),
+        settled.unwrap_or(true),
         &where_sql,
         &where_bound,
     )
@@ -2150,17 +2157,18 @@ mod catalog_round_trip {
         std::fs::remove_dir_all(dir).ok();
     }
 
-    /// The ranked ids for a typed query: words, then the given meaning hits.
+    /// The ranked ids for a typed query as while typing (the last word a
+    /// prefix), then the given meaning hits.
     fn candidates(
         conn: &rusqlite::Connection,
         typed: &str,
         meaning: &[String],
     ) -> anyhow::Result<Option<Vec<String>>> {
-        if search::match_query(typed).is_none() {
+        if search::match_query(typed, search::LastWord::Prefix).is_none() {
             return Ok(None);
         }
         Ok(Some(search::fuse(
-            &search::word_hits(conn, typed)?,
+            &search::word_hits(conn, typed, search::LastWord::Prefix)?,
             meaning,
         )))
     }

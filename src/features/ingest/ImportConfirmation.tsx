@@ -35,19 +35,19 @@ export function ImportConfirmation({ scan, onConfirm, onCancel, busy }: Props) {
   const selection = `${plural(images, "image", "images")} from ${plural(folders, "folder", "folders")}`
 
   return (
-    <div className="rounded-md border border-border p-4">
+    <div className="border-border rounded-md border p-4">
       <p className="text-sm">
         <strong className="font-medium">{scan.total}</strong> images found in{" "}
-        <code className="select-text rounded-sm bg-muted px-1 py-0.5 text-xs">
+        <code className="bg-muted rounded-sm px-1 py-0.5 text-xs select-text">
           {scan.root}
         </code>
       </p>
       {breakdown && (
-        <p className="mt-1 text-muted-foreground text-xs">{breakdown}</p>
+        <p className="text-muted-foreground mt-1 text-xs">{breakdown}</p>
       )}
 
       {scan.folders.length > 1 && (
-        <ul className="mt-3 max-h-72 overflow-y-auto rounded-sm border border-border py-1 text-sm">
+        <ul className="border-border mt-3 max-h-72 overflow-y-auto rounded-sm border py-1 text-sm">
           {scan.folders.map((row) => {
             const state = boxState(scan.folders, kept, row.path)
             const boxId = `${idPrefix}-${row.path}`
@@ -55,7 +55,7 @@ export function ImportConfirmation({ scan, onConfirm, onCancel, busy }: Props) {
               <li key={row.path}>
                 <label
                   htmlFor={boxId}
-                  className="flex cursor-default items-center gap-2 px-2 py-0.5 hover:bg-muted"
+                  className="hover:bg-muted flex cursor-default items-center gap-2 px-2 py-0.5"
                   style={{ paddingLeft: `${0.5 + row.depth * 1.25}rem` }}
                 >
                   <Checkbox

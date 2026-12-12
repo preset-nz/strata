@@ -41,14 +41,14 @@ export function ImageCard({
       {...(dragHandlers ?? {})}
       className={cn(
         "group/card relative flex h-full w-full cursor-pointer flex-col",
-        "rounded-sm border bg-card p-1 shadow-sm",
+        "bg-card rounded-sm border p-1 shadow-sm",
         "transition-[box-shadow,border-color,background-color] duration-150 ease-out",
         selected
           ? "border-foreground/60 shadow"
           : "border-border/70 hover:bg-muted hover:shadow"
       )}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-muted/30">
+      <div className="bg-muted/30 relative aspect-square w-full overflow-hidden">
         <Thumbnail hash={hash} filename={filename} status={status} />
         {onSelect && (
           <button
@@ -56,7 +56,7 @@ export function ImageCard({
             aria-label={filename}
             aria-pressed={selected}
             onClick={onSelect}
-            className="absolute inset-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="focus-visible:ring-ring absolute inset-0 cursor-pointer focus-visible:ring-1 focus-visible:outline-none"
           />
         )}
         {badge && (

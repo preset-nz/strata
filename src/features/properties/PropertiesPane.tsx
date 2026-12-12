@@ -49,10 +49,10 @@ export function PropertiesPane() {
   return (
     <aside
       data-testid="properties-pane"
-      className="flex min-h-0 flex-1 flex-col bg-background"
+      className="bg-background flex min-h-0 flex-1 flex-col"
     >
-      <header className="flex h-9 shrink-0 items-center border-border border-b px-3">
-        <h2 className="font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+      <header className="border-border flex h-9 shrink-0 items-center border-b px-3">
+        <h2 className="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase">
           {title}
         </h2>
       </header>

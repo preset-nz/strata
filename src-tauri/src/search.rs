@@ -79,25 +79,37 @@ pub fn backfill(conn: &Connection) -> Result<usize> {
     Ok(ids.len())
 }
 
+/// How the last typed word matches. While the user is typing it is a prefix,
+/// so results follow the typing; once typing has paused, or on Enter, it is a
+/// whole word, so "car" no longer finds "carpet".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LastWord {
+    Prefix,
+    Whole,
+}
+
 /// Turns what was typed into an FTS5 query: every word must appear, and the
-/// last may be a prefix, so results follow the typing. `None` when nothing
-/// searchable was typed.
-pub fn match_query(typed: &str) -> Option<String> {
+/// last is matched as `last` says. `None` when nothing searchable was typed.
+pub fn match_query(typed: &str, last: LastWord) -> Option<String> {
     let words: Vec<String> = typed
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| w.to_lowercase())
+        .map(|w| format!("\"{}\"", w.to_lowercase()))
         .collect();
-    let (last, rest) = words.split_last()?;
-    let mut terms: Vec<String> = rest.iter().map(|w| format!("\"{w}\"")).collect();
-    terms.push(format!("\"{last}\"*"));
-    Some(terms.join(" "))
+    let mut q = words.join(" ");
+    if q.is_empty() {
+        return None;
+    }
+    if last == LastWord::Prefix {
+        q.push('*');
+    }
+    Some(q)
 }
 
 /// The images whose words match `typed`, best BM25 score first. Empty when
 /// nothing searchable was typed.
-pub fn word_hits(conn: &Connection, typed: &str) -> Result<Vec<String>> {
-    let Some(q) = match_query(typed) else {
+pub fn word_hits(conn: &Connection, typed: &str, last: LastWord) -> Result<Vec<String>> {
+    let Some(q) = match_query(typed, last) else {
         return Ok(Vec::new());
     };
     let mut stmt = conn.prepare(&format!(
@@ -190,13 +202,46 @@ mod tests {
     }
 
     #[test]
-    fn queries_need_every_word_and_prefix_the_last() {
+    fn queries_need_every_word_and_prefix_the_last_only_while_typing() {
         assert_eq!(
-            match_query("Fungal  bar").as_deref(),
+            match_query("Fungal  bar", LastWord::Prefix).as_deref(),
             Some("\"fungal\" \"bar\"*")
         );
-        assert_eq!(match_query("\"(mist)\"").as_deref(), Some("\"mist\"*"));
-        assert_eq!(match_query("  -- "), None);
+        assert_eq!(
+            match_query("Fungal  bar", LastWord::Whole).as_deref(),
+            Some("\"fungal\" \"bar\"")
+        );
+        assert_eq!(
+            match_query("\"(mist)\"", LastWord::Prefix).as_deref(),
+            Some("\"mist\"*")
+        );
+        assert_eq!(match_query("  -- ", LastWord::Prefix), None);
+        assert_eq!(match_query("  -- ", LastWord::Whole), None);
+    }
+
+    #[test]
+    fn a_settled_word_no_longer_finds_the_words_it_begins() {
+        let dir =
+            std::env::temp_dir().join(format!("strata-search-whole-{}", uuid::Uuid::new_v4()));
+        let db = crate::db::Db::open(&dir.join("catalog.sqlite")).unwrap();
+        let conn = db.0.lock().unwrap();
+        for (id, hash, name) in [("a", "ha", "red car.jpg"), ("b", "hb", "carpet.jpg")] {
+            conn.execute(
+                "INSERT INTO images (id, content_hash, store_path, original_filename, original_path, byte_size, mime, imported_at, ingest_batch_id)
+                 VALUES (?, ?, 'x', ?, '/in', 1, 'image/jpeg', '2026-12-12T00:00:00Z', 'b')",
+                params![id, hash, name],
+            )
+            .unwrap();
+            reindex(&conn, id).unwrap();
+        }
+        let mut typing = word_hits(&conn, "car", LastWord::Prefix).unwrap();
+        typing.sort();
+        assert_eq!(typing, ["a", "b"], "while typing, carpet too");
+        assert_eq!(word_hits(&conn, "car", LastWord::Whole).unwrap(), ["a"]);
+        assert_eq!(word_hits(&conn, "red car", LastWord::Whole).unwrap(), ["a"]);
+        assert!(word_hits(&conn, "ca", LastWord::Whole).unwrap().is_empty());
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -232,7 +277,9 @@ mod tests {
         let hits = |q: &str| -> Vec<String> {
             conn.prepare("SELECT image_id FROM image_search WHERE image_search MATCH ?")
                 .unwrap()
-                .query_map(params![match_query(q).unwrap()], |r| r.get(0))
+                .query_map(params![match_query(q, LastWord::Whole).unwrap()], |r| {
+                    r.get(0)
+                })
                 .unwrap()
                 .collect::<rusqlite::Result<_>>()
                 .unwrap()
@@ -280,7 +327,9 @@ mod tests {
         };
         write_described(&conn, "a", "m", &en).unwrap();
         assert!(
-            word_hits(&conn, "hund").unwrap().is_empty(),
+            word_hits(&conn, "hund", LastWord::Whole)
+                .unwrap()
+                .is_empty(),
             "no German yet"
         );
         let de = Described {
@@ -290,9 +339,15 @@ mod tests {
         };
         write_described_in(&conn, "a", "de", STAGE_VERSION_DE, "m", &de).unwrap();
         for typed in ["hund", "strand", "Hund am", "dog", "beach", "sand"] {
-            assert_eq!(word_hits(&conn, typed).unwrap(), ["a"], "{typed}");
+            assert_eq!(
+                word_hits(&conn, typed, LastWord::Whole).unwrap(),
+                ["a"],
+                "{typed}"
+            );
         }
-        assert!(word_hits(&conn, "katze").unwrap().is_empty());
+        assert!(word_hits(&conn, "katze", LastWord::Whole)
+            .unwrap()
+            .is_empty());
         drop(conn);
         std::fs::remove_dir_all(dir).ok();
     }

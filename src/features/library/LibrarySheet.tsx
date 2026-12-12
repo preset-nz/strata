@@ -50,8 +50,8 @@ type Props = {
   /** Show only this collection's images. */
   collectionId?: string | null
   query?: string
-  /** Also look by meaning; false while the user is still typing. */
-  meaning?: boolean
+  /** Typing has paused: whole words and meaning. False while the user types. */
+  settled?: boolean
   /** Change it to reload: membership changed, or Undo / Redo ran. */
   reloadToken?: number
   /** The context menu's Add to … submenus, given the images it acts on. */
@@ -71,7 +71,7 @@ export function LibrarySheet({
   labels,
   collectionId,
   query,
-  meaning,
+  settled,
   reloadToken,
   groupMenus,
   projectKey,
@@ -93,7 +93,7 @@ export function LibrarySheet({
     collectionId,
     projectKey,
     query,
-    meaning,
+    settled,
   })
   const pendingUndoRef = useRef<Map<string, { cell: Cell; idx: number }>>(
     new Map()
@@ -167,7 +167,7 @@ export function LibrarySheet({
       collectionId,
       projectKey,
       query,
-      meaning,
+      settled,
     }
     // The clears inside `reset` must land in the same commit that kicks off the
     // fetch: they also zero `offsetRef`/`loadingRef`, and deferring them past an
@@ -185,7 +185,7 @@ export function LibrarySheet({
     collectionId,
     projectKey,
     query,
-    meaning,
+    settled,
     reloadToken,
   ])
 
