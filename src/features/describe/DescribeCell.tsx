@@ -1,5 +1,6 @@
 import { Pause, Play } from "@phosphor-icons/react"
 import { usePreference } from "@preset.nz/preferences"
+import { Progress } from "@preset.nz/ux-kit"
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 import { useSelection } from "@/stores/selection"
@@ -53,6 +54,11 @@ export function DescribeCell() {
   return (
     <span className="flex items-center gap-1.5 tabular-nums">
       <span>{view.text}</span>
+      <Progress
+        value={Math.round(view.bar * 100)}
+        label="Describing progress"
+        className="w-16"
+      />
       {view.button ? (
         <button
           type="button"

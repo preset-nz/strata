@@ -47,7 +47,13 @@ export function timeLeftText(seconds: number): string {
 
 /** What the cell shows, or `null` when it should not be drawn. */
 export type CellView =
-  | { kind: "text"; text: string; button: "pause" | "resume" | null }
+  | {
+      kind: "text"
+      text: string
+      button: "pause" | "resume" | null
+      /** The share done, 0 to 1, drawn as a bar beside the text. */
+      bar: number
+    }
   | { kind: "failures"; text: string }
 
 /**
@@ -58,6 +64,7 @@ export function cellView(
   server = "the model server"
 ): CellView | null {
   const of = `${count(p.done)} of ${count(p.total)}`
+  const bar = p.total > 0 ? Math.min(p.done / p.total, 1) : 0
   switch (p.state) {
     case "running": {
       // The count is of the image in hand, so it reads "1 of N" at the start.
@@ -70,6 +77,7 @@ export function cellView(
         kind: "text",
         text: `Describing ${at} · ${tail}`,
         button: "pause",
+        bar,
       }
     }
     case "paused":
@@ -79,6 +87,7 @@ export function cellView(
           ? `Describing paused · the model is still loaded in ${server}`
           : `Describing paused · ${of}`,
         button: "resume",
+        bar,
       }
     case "waiting":
       return {
@@ -87,12 +96,14 @@ export function cellView(
           ? `Describing waits for segmentation · the model is still loaded in ${server}`
           : "Describing waits for segmentation",
         button: "pause",
+        bar,
       }
     case "offline":
       return {
         kind: "text",
         text: "Describing paused · the model server isn't answering",
         button: "pause",
+        bar,
       }
     case "idle":
       if (p.failed === 0) return null
