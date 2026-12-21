@@ -347,9 +347,10 @@ fn http(base_url: String, api_key: String) -> Http {
     })
 }
 
-/// The chat models the server at `base_url` offers. Blocking.
+/// The vision models the server at `base_url` offers: a text-only, speech
+/// or embedding model can't describe an image. Blocking.
 pub fn chat_models(base_url: String, api_key: String) -> Result<Vec<ModelEntry>, String> {
-    http(base_url, api_key).models()
+    http(base_url, api_key).vision_models()
 }
 
 /// The embedding models the server offers. Blocking.
@@ -476,6 +477,7 @@ mod tests {
     // LM Studio's listing: chat, vision and embedding models with a type.
     const LM_STUDIO: &str = r#"{"data":[
         {"id":"qwen3-vl-8b-instruct","type":"vlm","state":"loaded"},
+        {"id":"qwen/qwen3-8b","type":"llm","state":"loaded"},
         {"id":"text-embedding-qwen3-embedding-0.6b","type":"embeddings","state":"not-loaded"}]}"#;
 
     #[test]
