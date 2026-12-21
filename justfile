@@ -39,6 +39,28 @@ check:
     cd src-tauri && cargo test
     just licences
 
+# Describe and search by meaning against a real model server (oMLX, LM Studio). Needs STRATA_LIVE_API_KEY; see src-tauri/src/live_tests.rs. Not part of `check`.
+[group('quality')]
+check-live:
+    cd src-tauri && cargo test live_tests -- --ignored --skip seed_a_library --test-threads=1 --nocapture
+
+# Window tests (tests/window/*.toml) against a debug bundle, through the menu bar, with the
+# app in the background. Needs `app-smoke` (worktrees/app-smoke, `just build` there) and a
+# logged-in session, so it isn't part of `check`. Quit `just run` first. The app runs with
+# HOME set to a scratch folder holding a small seeded library, so it never opens the real one
+# (`open --env`, through a shim that app-smoke's `open` finds first on PATH).
+[group('quality')]
+smoke *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    home="${STRATA_SMOKE_HOME:-$HOME/rhizomatic-preset/scratchpad/strata-smoke-home}"
+    rm -rf "$home"; mkdir -p "$home/shim"
+    STRATA_SEED_HOME="$home" cargo test --manifest-path src-tauri/Cargo.toml seed_a_library -- --ignored
+    printf '#!/bin/sh\nexec /usr/bin/open --env "HOME=%s" "$@"\n' "$home" > "$home/shim/open"
+    chmod +x "$home/shim/open"
+    CARGO_TARGET_DIR="{{justfile_directory()}}/src-tauri/target/smoke" pnpm tauri build --debug --bundles app
+    PATH="$home/shim:$PATH" app-smoke run --app "src-tauri/target/smoke/debug/bundle/macos/Strata.app" {{args}} tests/window
+
 # Writes the formatters' fixes (Biome, cargo fmt).
 [group('quality')]
 fmt:

@@ -1,0 +1,42 @@
+# Window tests for Describe and search by meaning: the menu-bar rows of
+# guidance projects/strata/features/07-llm-integration/describe/*.md. They run
+# against the seeded library `just smoke` makes (eight photos, none described,
+# no model server set). Typing in the search field, the Properties pane, the
+# statusbar cell and the dialogs, and Describe enabling once an image is selected (Select All
+# here is the webview's text item), are not reachable from the menu bar; they are
+# covered by the computer-use run, and the server-side rows by `just check-live`.
+
+name = "Describe"
+
+[[test]]
+name = "Describe and Pause Describing sit in the Image menu, off with nothing selected"
+covers = "describe 03: Image menu items, no accelerators"
+steps = [
+  { expect = "Image > Describe", enabled = false },
+  { expect = "Image > Pause Describing", enabled = false, checked = false },
+]
+
+[[test]]
+name = "Settings is in the app menu"
+covers = "describe 01: Settings page reachable"
+steps = [
+  { expect = "{app} > Settings…", enabled = true },
+]
+
+[[test]]
+name = "Find and Save Search are in the Edit menu"
+covers = "describe 05: search field and Save Search are menu items"
+steps = [
+  { expect = "Edit > Find…", enabled = true },
+  { expect = "Edit > Save Search…", title = "Save Search…" },
+]
+
+[[test]]
+name = "the library survives a quit and relaunch with its menu intact"
+covers = "describe 03: quit and relaunch (no pass was running, so the idle state returns)"
+steps = [
+  { quit = true },
+  { relaunch = true },
+  { expect = "Image > Describe", enabled = false },
+  { expect = "Image > Pause Describing", enabled = false, checked = false },
+]
