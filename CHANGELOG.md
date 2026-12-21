@@ -1,3 +1,31 @@
+## 0.1.4 (2026-12-12)
+
+### Features
+
+- add Settings > Description for the describing model
+- describe images in the background with a local vision model
+- add Image > Describe, a statusbar cell and the describe questions
+- show and edit the description in Properties
+- find images by the meaning of their description
+- describe images in Deutsch as well
+- keep the description vectors in sqlite-vec
+- record the embedding model behind each vector
+- open Quickview with Space instead of force-press
+- describe in more words and search with Qwen3's instruction
+- draw a progress bar in Describe's statusbar cell
+- rerank meaning hits so a search for what isn't there shows nothing
+- match the last word whole once typing has paused
+
+### Fixes
+
+- load thumbnails on Windows
+- keep the toolbar below the title bar in full screen
+- stop the describe pass deadlocking on the library lock
+- take the image kind as an open word
+- open Quickview on Space from the webview, not the menu
+- keep the grid's images on screen until a new search answers
+- take ux-kit 0.1.6 so a held Space closes QuickView once
+
 ## 0.1.3 (2026-12-07)
 
 ### Features
