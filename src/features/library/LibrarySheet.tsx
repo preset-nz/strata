@@ -39,6 +39,31 @@ function toCell(row: ImportedRow): Cell {
   }
 }
 
+/** What an empty grid says. Under a search or a filter it means nothing
+ * matched, not an empty library: a meaning search the reranker empties
+ * lands here. */
+export function emptyLabelFor(f: {
+  query?: string
+  buckets: unknown[]
+  orientations: unknown[]
+  labels?: string[]
+  batchId?: string | null
+  collectionId?: string | null
+  projectKey?: string | null
+}): string {
+  const narrowed =
+    (f.query?.trim() ?? "") !== "" ||
+    f.buckets.length > 0 ||
+    f.orientations.length > 0 ||
+    (f.labels?.length ?? 0) > 0 ||
+    f.batchId != null ||
+    f.collectionId != null ||
+    f.projectKey != null
+  return narrowed
+    ? "No images match."
+    : "Nothing imported yet — drop a folder or click Add."
+}
+
 type Props = {
   sort: SortKey
   direction: SortDirection
@@ -287,19 +312,15 @@ export function LibrarySheet({
 
   // Right-click and the menu act on the selection when the card is part of it,
   // otherwise on that card alone.
-  // An empty grid under a search or a filter means nothing matched, not an
-  // empty library: a meaning search the reranker empties lands here.
-  const narrowed =
-    (query?.trim() ?? "") !== "" ||
-    buckets.length > 0 ||
-    orientations.length > 0 ||
-    (labels?.length ?? 0) > 0 ||
-    batchId != null ||
-    collectionId != null ||
-    projectKey != null
-  const emptyLabel = narrowed
-    ? "No images match."
-    : "Nothing imported yet — drop a folder or click Add."
+  const emptyLabel = emptyLabelFor({
+    query,
+    buckets,
+    orientations,
+    labels,
+    batchId,
+    collectionId,
+    projectKey,
+  })
 
   const targetsFor = (id: string) =>
     selectedIds.includes(id) ? selectedIds : [id]
