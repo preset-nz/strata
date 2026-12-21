@@ -39,6 +39,31 @@ function toCell(row: ImportedRow): Cell {
   }
 }
 
+/** What an empty grid says. Under a search or a filter it means nothing
+ * matched, not an empty library: a meaning search the reranker empties
+ * lands here. */
+export function emptyLabelFor(f: {
+  query?: string
+  buckets: unknown[]
+  orientations: unknown[]
+  labels?: string[]
+  batchId?: string | null
+  collectionId?: string | null
+  projectKey?: string | null
+}): string {
+  const narrowed =
+    (f.query?.trim() ?? "") !== "" ||
+    f.buckets.length > 0 ||
+    f.orientations.length > 0 ||
+    (f.labels?.length ?? 0) > 0 ||
+    f.batchId != null ||
+    f.collectionId != null ||
+    f.projectKey != null
+  return narrowed
+    ? "No images match."
+    : "Nothing imported yet — drop a folder or click Add."
+}
+
 type Props = {
   sort: SortKey
   direction: SortDirection
@@ -287,6 +312,16 @@ export function LibrarySheet({
 
   // Right-click and the menu act on the selection when the card is part of it,
   // otherwise on that card alone.
+  const emptyLabel = emptyLabelFor({
+    query,
+    buckets,
+    orientations,
+    labels,
+    batchId,
+    collectionId,
+    projectKey,
+  })
+
   const targetsFor = (id: string) =>
     selectedIds.includes(id) ? selectedIds : [id]
 
@@ -300,7 +335,7 @@ export function LibrarySheet({
       <CardGrid
         items={items}
         cellSize={cellSize}
-        emptyLabel="Nothing imported yet — drop a folder or click Add."
+        emptyLabel={emptyLabel}
         onEndReached={loadNext}
         renderCell={(it, idx) => (
           <CardContextMenu
