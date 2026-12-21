@@ -5,6 +5,8 @@ mod describe;
 mod history;
 mod ingest;
 mod library;
+#[cfg(test)]
+mod live_tests;
 mod menu;
 pub mod naming;
 mod palette;
@@ -603,38 +605,63 @@ async fn ranked_hits(
         state.rerank_state.clone(),
     );
     tokio::task::spawn_blocking(move || {
-        let last = if settled {
-            search::LastWord::Whole
-        } else {
-            search::LastWord::Prefix
-        };
-        if search::match_query(&typed, last).is_none() {
-            return Ok(None);
-        }
-        let words = {
-            let conn = db.0.lock().unwrap();
-            search::word_hits(&conn, &typed, last).map_err(|e| e.to_string())?
-        };
-        let meaning = if settled {
-            describe::meaning_tier(
-                &db,
-                &prefs,
-                &cache,
-                &reranks,
-                &typed,
-                describe::vector::Filters {
-                    where_sql: &where_sql,
-                    bound: &where_bound,
-                },
-                &words,
-            )
-        } else {
-            Vec::new()
-        };
-        Ok(Some(search::fuse(&words, &meaning)))
+        ranked_hits_blocking(
+            &db,
+            &prefs,
+            &cache,
+            &reranks,
+            &typed,
+            settled,
+            &where_sql,
+            &where_bound,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// `ranked_hits` without the runtime: the live checks (`live_tests.rs`) call
+/// it, so they drive the search the app's commands do.
+#[allow(clippy::too_many_arguments)]
+fn ranked_hits_blocking(
+    db: &Db,
+    prefs: &Preferences,
+    cache: &Arc<describe::vector::QueryCache>,
+    reranks: &Arc<describe::rerank::RerankState>,
+    typed: &str,
+    settled: bool,
+    where_sql: &str,
+    where_bound: &[rusqlite::types::Value],
+) -> Result<Option<Vec<String>>, String> {
+    let last = if settled {
+        search::LastWord::Whole
+    } else {
+        search::LastWord::Prefix
+    };
+    if search::match_query(typed, last).is_none() {
+        return Ok(None);
+    }
+    let words = {
+        let conn = db.0.lock().unwrap();
+        search::word_hits(&conn, typed, last).map_err(|e| e.to_string())?
+    };
+    let meaning = if settled {
+        describe::meaning_tier(
+            db,
+            prefs,
+            cache,
+            reranks,
+            typed,
+            describe::vector::Filters {
+                where_sql,
+                bound: where_bound,
+            },
+            &words,
+        )
+    } else {
+        Vec::new()
+    };
+    Ok(Some(search::fuse(&words, &meaning)))
 }
 
 /// A generated image is titled from its prompt; anything else by its filename.
