@@ -287,6 +287,20 @@ export function LibrarySheet({
 
   // Right-click and the menu act on the selection when the card is part of it,
   // otherwise on that card alone.
+  // An empty grid under a search or a filter means nothing matched, not an
+  // empty library: a meaning search the reranker empties lands here.
+  const narrowed =
+    (query?.trim() ?? "") !== "" ||
+    buckets.length > 0 ||
+    orientations.length > 0 ||
+    (labels?.length ?? 0) > 0 ||
+    batchId != null ||
+    collectionId != null ||
+    projectKey != null
+  const emptyLabel = narrowed
+    ? "No images match."
+    : "Nothing imported yet — drop a folder or click Add."
+
   const targetsFor = (id: string) =>
     selectedIds.includes(id) ? selectedIds : [id]
 
@@ -300,7 +314,7 @@ export function LibrarySheet({
       <CardGrid
         items={items}
         cellSize={cellSize}
-        emptyLabel="Nothing imported yet — drop a folder or click Add."
+        emptyLabel={emptyLabel}
         onEndReached={loadNext}
         renderCell={(it, idx) => (
           <CardContextMenu
