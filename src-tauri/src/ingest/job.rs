@@ -314,10 +314,7 @@ fn process_one(
         eprintln!("provenance::run failed for {image_id}: {e:?}");
     }
 
-    let exif_orientation = extracted.exif.as_ref().and_then(|e| e.orientation);
-    if let Err(e) =
-        crate::ingest::orientation::run(&db, &image_id, &stored.target_path, exif_orientation)
-    {
+    if let Err(e) = crate::ingest::orientation::run(&db, &image_id, &stored.target_path) {
         eprintln!("orientation::run failed for {image_id}: {e:?}");
     }
 

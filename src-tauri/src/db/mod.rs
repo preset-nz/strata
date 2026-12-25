@@ -435,6 +435,15 @@ const MIGRATIONS: &[(i64, &str)] = &[
     CREATE INDEX idx_images_pixel_hash ON images(pixel_hash);
     "#,
     ),
+    // v14 — Thumbnails through the shared reader (`ingest/remake.rs`).
+    // `thumbs_version` is the stage version an image's thumbnails and palette
+    // were made or checked at.
+    (
+        14,
+        r#"
+    ALTER TABLE images ADD COLUMN thumbs_version TEXT;
+    "#,
+    ),
 ];
 
 /// Work a migration's SQL can't do, run in its transaction after the SQL.

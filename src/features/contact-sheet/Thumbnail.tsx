@@ -1,4 +1,4 @@
-import { thumbUrl } from "@/lib/thumb"
+import { thumbUrl, useThumbRevision } from "@/lib/thumb"
 
 type Props = {
   hash: string
@@ -7,6 +7,7 @@ type Props = {
 }
 
 export function Thumbnail({ hash, filename, status }: Props) {
+  const revision = useThumbRevision()
   if (status !== "ready") {
     return (
       <div
@@ -19,7 +20,7 @@ export function Thumbnail({ hash, filename, status }: Props) {
   }
   return (
     <img
-      src={thumbUrl(hash, 256)}
+      src={thumbUrl(hash, 256, revision)}
       alt={filename}
       title={filename}
       loading="lazy"

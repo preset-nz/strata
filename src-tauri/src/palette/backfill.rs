@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::Result;
 use rusqlite::params;
@@ -15,14 +14,6 @@ pub struct BackfillProgress {
     pub done: usize,
     pub total: usize,
     pub failed: usize,
-}
-
-pub fn schedule(app: AppHandle, db: Arc<Db>, store: StoreRoot) {
-    std::thread::spawn(move || {
-        if let Err(e) = run(&app, &db, &store) {
-            eprintln!("palette backfill failed: {e}");
-        }
-    });
 }
 
 pub fn run(app: &AppHandle, db: &Db, store: &StoreRoot) -> Result<()> {
