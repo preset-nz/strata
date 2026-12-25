@@ -23,7 +23,8 @@ import {
  */
 export function useSavedSearches(
   current: SavedQuery,
-  apply: (q: SavedQuery) => void
+  apply: (q: SavedQuery) => void,
+  projectName: string | undefined
 ) {
   const [searches, setSearches] = useState<SavedSearch[]>([])
   const [naming, setNaming] = useState<string | null>(null)
@@ -47,8 +48,8 @@ export function useSavedSearches(
       show({ message: "Search or pick a filter first, then save it." })
       return
     }
-    setNaming(suggestName(current))
-  }, [current, show])
+    setNaming(suggestName(current, projectName))
+  }, [current, projectName, show])
 
   const save = useCallback(
     async (name: string) => {

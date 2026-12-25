@@ -503,7 +503,6 @@ function AppShell() {
     },
     [leaveIngestView, setSortState, searchTiming.jump]
   )
-  const saved = useSavedSearches(currentQuery, applyQuery)
 
   const collectionChanged = useCallback(() => {
     void refreshCounts()
@@ -532,6 +531,11 @@ function AppShell() {
       setSelectedProjectKey(null)
     }
   }, [proj.projects, selectedProjectKey])
+  const saved = useSavedSearches(
+    currentQuery,
+    applyQuery,
+    proj.projects.find((p) => p.key === selectedProjectKey)?.name
+  )
   const groupMenus = useCallback(
     (imageIds: string[]): GroupMenu[] => [
       {

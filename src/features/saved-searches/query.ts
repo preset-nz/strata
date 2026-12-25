@@ -102,8 +102,11 @@ export function sameQuery(a: SavedQuery, b: SavedQuery): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-/** A starting name for the save field: the words, then the filters. */
-export function suggestName(q: SavedQuery): string {
+/**
+ * A starting name for the save field: the words, then the filters. The query
+ * holds only the project's key, so the caller passes its name.
+ */
+export function suggestName(q: SavedQuery, projectName?: string): string {
   const parts = [
     q.text,
     ...q.buckets.map((b) => VGA16_LABEL[b]),
@@ -113,6 +116,7 @@ export function suggestName(q: SavedQuery): string {
     ),
     q.batchId ? "one import" : "",
     q.collectionId ? "one collection" : "",
+    q.projectKey ? (projectName?.trim() ?? "") : "",
   ].filter(Boolean)
   return parts.join(", ")
 }
