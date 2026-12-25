@@ -4,6 +4,9 @@ export type Selection =
   | { kind: "none" }
   | { kind: "image"; id: string }
   | { kind: "images"; ids: string[] }
+  /** The apps' documents. Never mixed with images, so a picture command has
+   * nothing to act on while these are selected. */
+  | { kind: "documents"; ids: string[] }
   | { kind: "batch"; id: string }
 
 interface SelectionStore {
@@ -16,6 +19,8 @@ interface SelectionStore {
   /** Shift+click: these ids, in grid order. Keeps the anchor. */
   selectImages: (ids: string[]) => void
   selectBatch: (id: string) => void
+  /** These documents; none clears. `anchor` is where a Shift+click grows from. */
+  selectDocuments: (ids: string[], anchor?: string) => void
   clear: () => void
 }
 
@@ -33,6 +38,11 @@ export function selectedImageIds(selection: Selection): string[] {
   return []
 }
 
+/** The selected document ids; empty when something else is selected. */
+export function selectedDocumentIds(selection: Selection): string[] {
+  return selection.kind === "documents" ? selection.ids : []
+}
+
 export const useSelection = create<SelectionStore>()((set) => ({
   selection: { kind: "none" },
   anchor: null,
@@ -45,5 +55,10 @@ export const useSelection = create<SelectionStore>()((set) => ({
     }),
   selectImages: (ids) => set({ selection: fromIds(ids) }),
   selectBatch: (id) => set({ selection: { kind: "batch", id }, anchor: null }),
+  selectDocuments: (ids, anchor) =>
+    set((s) => ({
+      selection: ids.length > 0 ? { kind: "documents", ids } : { kind: "none" },
+      anchor: anchor ?? s.anchor,
+    })),
   clear: () => set({ selection: { kind: "none" }, anchor: null }),
 }))

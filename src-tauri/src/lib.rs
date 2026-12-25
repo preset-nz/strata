@@ -2,6 +2,7 @@ mod collection;
 mod curation;
 mod db;
 mod describe;
+mod documents;
 mod duplicates;
 mod history;
 mod ingest;
@@ -46,6 +47,9 @@ pub struct AppState {
     pub last_scan: Arc<std::sync::Mutex<Option<PrescanResult>>>,
     /// Where projects live: `~/preset-nz/Projects` (work-projects.md).
     pub project_roots: Vec<PathBuf>,
+    /// Where the apps' documents are looked for (`documents::roots`).
+    pub document_roots: Vec<PathBuf>,
+    pub documents: Arc<documents::Scanner>,
     /// A heavy GPU job holding the card; the describing pass waits for it.
     pub heavy_job: describe::pass::HeavyJob,
     /// Query vectors of this session, so a retyped search costs no request.
@@ -1661,6 +1665,73 @@ fn project_remove(
     Ok(removed)
 }
 
+/// Emitted when a scan or a removal changed the list of documents.
+const DOCUMENTS_CHANGED: &str = "documents://changed";
+
+/// Looks through the family's folders, off the main thread. The window calls
+/// this when it opens and each time it gets the focus.
+#[tauri::command]
+async fn documents_scan(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let (db, scanner) = (state.db.clone(), state.documents.clone());
+    let roots = state.document_roots.clone();
+    let report = tokio::task::spawn_blocking(move || scanner.scan(&db.0, &roots))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    if report.changed {
+        let _ = app.emit(DOCUMENTS_CHANGED, ());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn documents_list(state: State<'_, AppState>) -> Result<Vec<documents::Document>, String> {
+    documents::list(&state.db.0.lock().unwrap()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn documents_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let step = documents::remove(&state.db.0.lock().unwrap(), &ids).map_err(|e| e.to_string())?;
+    record(&app, &history, step);
+    let _ = app.emit(DOCUMENTS_CHANGED, ());
+    Ok(())
+}
+
+/// The document `id`, when its file is there to act on.
+fn document_on_disk(state: &AppState, id: &str) -> Result<documents::Document, String> {
+    let document = documents::get(&state.db.0.lock().unwrap(), id)
+        .map_err(|e| e.to_string())?
+        .ok_or("That document isn\u{2019}t listed any more.")?;
+    if !Path::new(&document.path).exists() {
+        return Err(format!("{} isn\u{2019}t there any more.", document.name));
+    }
+    Ok(document)
+}
+
+/// Opens a document with the app macOS knows for its type.
+#[tauri::command]
+async fn document_open(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let document = document_on_disk(&state, &id)?;
+    tauri_plugin_opener::open_path(&document.path, None::<&str>).map_err(|_| {
+        format!(
+            "No app on this Mac opened {}. Install {} to open it.",
+            document.name,
+            documents::app_name(&document.kind)
+        )
+    })
+}
+
+#[tauri::command]
+async fn document_reveal(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let document = document_on_disk(&state, &id)?;
+    tauri_plugin_opener::reveal_item_in_dir(&document.path).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn collection_list(state: State<'_, AppState>) -> Result<Vec<collection::Collection>, String> {
     let conn = state.db.0.lock().unwrap();
@@ -2049,6 +2120,12 @@ pub fn run() {
             app.manage(prefs.clone());
             describe::schedule(app.handle());
             app.manage(AppState {
+                document_roots: documents::roots(
+                    &app.path()
+                        .document_dir()
+                        .expect("failed to resolve the Documents folder"),
+                ),
+                documents: Arc::default(),
                 heavy_job,
                 query_cache: Arc::default(),
                 rerank_state: Arc::default(),
@@ -2120,6 +2197,11 @@ pub fn run() {
             list_label_counts,
             image_marks,
             collection_list,
+            documents_scan,
+            documents_list,
+            documents_remove,
+            document_open,
+            document_reveal,
             project_list,
             project_create,
             project_set_favourite,

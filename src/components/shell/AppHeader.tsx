@@ -5,6 +5,8 @@ import { PRODUCT_NAME } from "@/branding"
 import { Button } from "@/components/ui/button"
 
 type Props = {
+  /** The Documents view: the summary and the search field are about those. */
+  documents?: boolean
   total: number
   filtered: number | null
   activeFilterCount: number
@@ -23,6 +25,7 @@ type Props = {
 // Strata's header: the library shell's strip, with Strata's summary line, its
 // search wording and its Add button.
 export function AppHeader({
+  documents,
   total,
   filtered,
   activeFilterCount,
@@ -38,11 +41,12 @@ export function AppHeader({
   searchRef,
 }: Props) {
   const summary = (() => {
-    if (total === 0) return "Library"
+    const what = documents ? "Documents" : "Library"
+    if (total === 0) return what
     if (filtered != null && filtered !== total) {
-      return `Library · ${filtered.toLocaleString()} of ${total.toLocaleString()}`
+      return `${what} · ${filtered.toLocaleString()} of ${total.toLocaleString()}`
     }
-    return `Library · ${total.toLocaleString()}`
+    return `${what} · ${total.toLocaleString()}`
   })()
 
   return (
@@ -76,8 +80,10 @@ export function AppHeader({
         value: search,
         onChange: onSearchChange,
         inputRef: searchRef,
-        placeholder: "Search prompts, keywords, names",
-        label: "Search the library",
+        placeholder: documents
+          ? "Search document names"
+          : "Search prompts, keywords, names",
+        label: documents ? "Search documents" : "Search the library",
         shortcut: "⌘F",
       }}
     >

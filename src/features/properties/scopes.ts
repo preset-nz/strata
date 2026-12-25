@@ -6,6 +6,8 @@ import {
 } from "@preset.nz/facets"
 import type { ImageDetails } from "@/features/contact-sheet/api"
 import { sourceCaption } from "@/features/describe/properties"
+import type { Document } from "@/features/documents/api"
+import { APP_NAME, folderOf } from "@/features/documents/view"
 import type { BatchSummary } from "@/features/library/api"
 
 type ImageSelection = { kind: "image"; id: string }
@@ -362,6 +364,53 @@ const IMAGE_SCHEMA: PropertySchema = {
   ],
 }
 
+const DOCUMENT_SCHEMA: PropertySchema = {
+  version: 1,
+  groups: [
+    {
+      id: "document",
+      title: "File",
+      rows: [
+        { kind: "text", id: "kind", label: "Kind", path: "kind" },
+        { kind: "text", id: "name", label: "Name", path: "name" },
+        { kind: "path", id: "folder", label: "Folder", path: "folder" },
+        { kind: "text", id: "project", label: "Project", path: "project" },
+        { kind: "file-size", id: "size", label: "Size", path: "size" },
+        { kind: "date", id: "modified", label: "Modified", path: "modified" },
+        { kind: "date", id: "seen", label: "Listed", path: "seen" },
+      ],
+    },
+  ],
+}
+
+type DocumentSelection = { kind: "documents"; ids: string[] }
+
+type DocumentValues = {
+  kind: string | null
+  name: string | null
+  folder: string | null
+  project: string | null
+  size: number | null
+  modified: string | null
+  seen: string | null
+}
+
+const documentScope: Scope<DocumentSelection, DocumentValues> = {
+  schema: DOCUMENT_SCHEMA,
+  read: (_selection, ctx: ScopeContext) => {
+    const d = ctx.document as Document | undefined
+    return {
+      kind: d ? `${APP_NAME[d.kind]} document` : null,
+      name: d?.name ?? null,
+      folder: d ? folderOf(d.path) : null,
+      project: (ctx.project as string | null | undefined) ?? null,
+      size: d?.size ?? null,
+      modified: d?.modified ?? null,
+      seen: d?.seen ?? null,
+    }
+  },
+}
+
 type ImageValues = {
   imageId: string | null
   displayTitle: string | null
@@ -641,6 +690,7 @@ const batchScope: Scope<BatchSelection, BatchValues> = {
 }
 
 export function registerStrataScopes(): void {
+  registerScope("document", documentScope)
   registerScope("image", imageScope)
   registerScope("batch", batchScope)
 }

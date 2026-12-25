@@ -10,6 +10,9 @@ import type { SortKey } from "@/components/shell/sort-keys"
 import { SnackbarViewport } from "@/components/ui/snackbar"
 import { MarkedImageCard } from "@/features/curation/MarkedImageCard"
 import { putRows } from "@/features/curation/marks"
+import type { Document } from "@/features/documents/api"
+import { useDocumentCards } from "@/features/documents/DocumentCards"
+import type { Documents } from "@/features/documents/use-documents"
 import { nextAfter } from "@/features/duplicates/rules"
 import { Quickview } from "@/features/quickview/Quickview"
 import type { Orientation } from "@/lib/orientation"
@@ -30,6 +33,7 @@ type Cell = {
 }
 
 const PAGE_SIZE = 100
+const NO_DOCUMENTS: Document[] = []
 
 function toCell(row: ImportedRow): Cell {
   return {
@@ -85,6 +89,9 @@ type Props = {
   reloadToken?: number
   /** The context menu's Add to … submenus, given the images it acts on. */
   groupMenus?: (imageIds: string[]) => GroupMenu[]
+  /** The open project's documents, ahead of its pictures in the grid. */
+  documents?: Document[]
+  documentCommands: Documents
   /** Show only this project's images. */
   projectKey?: string | null
   /** Show only the pixel duplicates waiting for a decision. */
@@ -109,7 +116,10 @@ export function LibrarySheet({
   inReview,
   cellSize,
   onLibraryChanged,
+  documents = NO_DOCUMENTS,
+  documentCommands,
 }: Props) {
+  const documentCells = useDocumentCards(documents, documentCommands)
   const [items, setItems] = useState<Cell[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -389,35 +399,42 @@ export function LibrarySheet({
         </p>
       )}
       <CardGrid
-        items={items}
+        items={[...documentCells, ...items]}
         cellSize={cellSize}
         emptyLabel={emptyLabel}
         onEndReached={loadNext}
-        renderCell={(it, idx) => (
-          <CardContextMenu
-            mode="library"
-            onOpen={() => {
-              if (!selectedIds.includes(it.row.id)) selectImage(it.row.id)
-            }}
-            onMoveToTrash={() => void moveToTrash(targetsFor(it.row.id))}
-            onCopyPath={() => void copyPaths(targetsFor(it.row.id), "library")}
-            onCopySourcePath={() =>
-              void copyPaths(targetsFor(it.row.id), "source")
-            }
-            groups={groupMenus?.(targetsFor(it.row.id))}
-          >
-            <MarkedImageCard
-              id={it.row.id}
-              onMarked={onLibraryChanged}
-              draggable
-              hash={it.hash}
-              filename={it.filename}
-              status={it.status}
-              selected={selectedIds.includes(it.key)}
-              onSelect={(e) => clickCard(e, idx, it.row.id)}
-            />
-          </CardContextMenu>
-        )}
+        renderCell={(it, at) => {
+          if ("node" in it) return it.node()
+          // Its place among the pictures.
+          const idx = at - documentCells.length
+          return (
+            <CardContextMenu
+              mode="library"
+              onOpen={() => {
+                if (!selectedIds.includes(it.row.id)) selectImage(it.row.id)
+              }}
+              onMoveToTrash={() => void moveToTrash(targetsFor(it.row.id))}
+              onCopyPath={() =>
+                void copyPaths(targetsFor(it.row.id), "library")
+              }
+              onCopySourcePath={() =>
+                void copyPaths(targetsFor(it.row.id), "source")
+              }
+              groups={groupMenus?.(targetsFor(it.row.id))}
+            >
+              <MarkedImageCard
+                id={it.row.id}
+                onMarked={onLibraryChanged}
+                draggable
+                hash={it.hash}
+                filename={it.filename}
+                status={it.status}
+                selected={selectedIds.includes(it.key)}
+                onSelect={(e) => clickCard(e, idx, it.row.id)}
+              />
+            </CardContextMenu>
+          )
+        }}
       />
       {quickviewIndex >= 0 && (
         <Quickview

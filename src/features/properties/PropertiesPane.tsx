@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
 import { ChannelPanel } from "@/features/channels/ChannelPanel"
 import { useDescribe } from "@/features/describe/use-describe"
+import type { Document } from "@/features/documents/api"
 import { DuplicatePanel } from "@/features/duplicates/DuplicatePanel"
+import { DATE_FORMAT } from "@/lib/format-date"
 import { useSelection } from "@/stores/selection"
 import { DescribeSummary } from "./DescribeSummary"
 import { filledScope } from "./hide-empty"
@@ -19,9 +21,14 @@ registerStrataScopes()
 const EMPTY_CTX = Object.freeze({})
 
 export function PropertiesPane({
+  documents,
+  documentProject,
   hideEmpty,
   canPreview,
 }: {
+  /** The selected documents, and the project holding the one of them. */
+  documents: Document[]
+  documentProject: string | null
   hideEmpty: boolean
   /** Quickview is there to show an EXR channel in. */
   canPreview: boolean
@@ -51,21 +58,29 @@ export function PropertiesPane({
     if (selection.kind === "image") return "Image"
     if (selection.kind === "images") return "Images"
     if (selection.kind === "batch") return "Batch"
+    if (selection.kind === "documents") {
+      return selection.ids.length === 1 ? "Document" : "Documents"
+    }
     return "Properties"
-  }, [selection.kind])
+  }, [selection])
+
+  const document = documents.length === 1 ? documents[0] : null
+  const scope = selection.kind === "documents" ? "document" : selection.kind
 
   const ctx = useMemo(() => {
+    if (selection.kind === "documents") {
+      return document ? { document, project: documentProject } : EMPTY_CTX
+    }
     if (selection.kind === "image") return details ? { details } : EMPTY_CTX
     if (selection.kind === "batch") return batch ? { batch } : EMPTY_CTX
     return EMPTY_CTX
-  }, [selection.kind, details, batch])
+  }, [selection.kind, details, batch, document, documentProject])
 
   // Before the first details arrive every row looks empty: draw nothing yet.
   const loaded = ctx !== EMPTY_CTX
   const filled = useMemo(
-    () =>
-      hideEmpty && loaded ? filledScope(selection.kind, selection, ctx) : null,
-    [hideEmpty, loaded, selection, ctx]
+    () => (hideEmpty && loaded ? filledScope(scope, selection, ctx) : null),
+    [hideEmpty, loaded, scope, selection, ctx]
   )
 
   return (
@@ -81,6 +96,7 @@ export function PropertiesPane({
       <div className="flex-1 overflow-auto" inert={stale}>
         {imageId && <DuplicatePanel key={imageId} id={imageId} />}
         {imageId && <ChannelPanel id={imageId} canShow={canPreview} />}
+        {document && <DocumentNotice document={document} />}
         {selection.kind === "images" ? (
           <div>
             <p className="text-muted-foreground p-3 text-xs">
@@ -88,15 +104,19 @@ export function PropertiesPane({
             </p>
             <DescribeSummary ids={selection.ids} />
           </div>
+        ) : selection.kind === "documents" && !document ? (
+          <p className="text-muted-foreground p-3 text-xs">
+            {selection.ids.length} documents selected.
+          </p>
         ) : selection.kind === "none" ? (
           <div className="flex h-full items-center justify-center p-6 text-center">
             <p className="text-muted-foreground text-xs">
-              Select an image or a batch to see its properties.
+              Select an image, a document or a batch to see its properties.
             </p>
           </div>
         ) : hideEmpty && !filled ? null : (
           <PropertyPanel
-            scopeKey={filled?.scopeKey ?? selection.kind}
+            scopeKey={filled?.scopeKey ?? scope}
             labelWidth={filled?.labelWidth}
             selection={selection}
             ctx={ctx}
@@ -105,5 +125,18 @@ export function PropertiesPane({
         )}
       </div>
     </aside>
+  )
+}
+
+/** Why a listed document has a marked tile. */
+function DocumentNotice({ document }: { document: Document }) {
+  const why = document.missing_since
+    ? `Missing since ${new Date(document.missing_since).toLocaleDateString(undefined, DATE_FORMAT)}. Strata picks it up again when the file is back.`
+    : document.problem
+  if (!why) return null
+  return (
+    <p className="border-border text-destructive border-b p-3 text-xs select-text">
+      {why}
+    </p>
   )
 }
