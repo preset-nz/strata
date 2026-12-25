@@ -77,9 +77,9 @@ pub fn schema(store_root: &Path, db_path: &Path) -> Schema {
                 EXTENSION_ALLOW_LIST,
                 "File types",
                 Kind::List,
-                &["jpg", "jpeg", "png"][..],
+                &["jpg", "jpeg", "png", "exr"][..],
             )
-            .help("Extensions an import picks up. Only JPEG and PNG can be decoded, so this narrows, it does not widen."),
+            .help("Extensions an import picks up. Only JPEG, PNG and EXR can be read, so this narrows, it does not widen."),
             pref(
                 KEEP_SOURCE_FILES,
                 "Leave source files in place",
@@ -154,6 +154,29 @@ pub fn restate_catalog_paths(prefs: &Preferences, store_root: &Path, db_path: &P
     }
 }
 
+/// Adds `exr` to a saved list of file types that is still the old default, or
+/// an import would pass EXR files over. Once: `marker` records it, so a list
+/// narrowed again afterwards stays narrowed.
+pub fn add_exr_once(prefs: &Preferences, marker: &Path) {
+    if marker.exists() {
+        return;
+    }
+    let old = ["jpg", "jpeg", "png"];
+    if prefs
+        .get_list(EXTENSION_ALLOW_LIST)
+        .is_some_and(|l| l == old)
+    {
+        let new: Vec<String> = old.iter().chain(&["exr"]).map(|s| s.to_string()).collect();
+        if let Err(e) = prefs.set(EXTENSION_ALLOW_LIST, new) {
+            eprintln!("preferences: could not add exr: {e}");
+            return;
+        }
+    }
+    if let Err(e) = std::fs::write(marker, "") {
+        eprintln!("preferences: could not record that exr was added: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +209,28 @@ mod tests {
     #[test]
     fn declaration_is_well_formed() {
         schema(Path::new("/tmp/store"), Path::new("/tmp/catalog.sqlite")).assert_valid();
+    }
+
+    #[test]
+    fn exr_joins_the_old_default_list_once() {
+        let dir = std::env::temp_dir().join(format!("strata-prefs-{}", uuid::Uuid::new_v4()));
+        let file = dir.join("preferences.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = "version = 1\n[ingest]\nextension_allow_list = [\"jpg\", \"jpeg\", \"png\"]\n";
+        std::fs::write(&file, old).unwrap();
+        let (store, db) = (Path::new("/s"), Path::new("/c.sqlite"));
+        let marker = dir.join("exr-added");
+        let list = |p: &Preferences| p.get_list(EXTENSION_ALLOW_LIST).unwrap();
+
+        let prefs = Preferences::open(schema(store, db), &file);
+        add_exr_once(&prefs, &marker);
+        assert_eq!(list(&prefs), ["jpg", "jpeg", "png", "exr"]);
+
+        // Narrowed again by hand: it stays.
+        std::fs::write(&file, old).unwrap();
+        let prefs = Preferences::open(schema(store, db), &file);
+        add_exr_once(&prefs, &marker);
+        assert_eq!(list(&prefs), ["jpg", "jpeg", "png"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1150,7 +1150,10 @@ function AppShell() {
           className={PANEL_LOOK}
           {...rightPanel.panelProps}
         >
-          <PropertiesPane hideEmpty={hideEmpty} />
+          <PropertiesPane
+            hideEmpty={hideEmpty}
+            canPreview={panel === "library" && view.kind === "idle"}
+          />
         </SidePanel>
       </div>
       <LibraryStatusBar cardSize={cardSize} onCardSizeChange={setCardSize}>

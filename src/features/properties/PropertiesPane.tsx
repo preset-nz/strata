@@ -1,6 +1,7 @@
 import { PropertyPanel, registerBuiltinRenderers } from "@preset.nz/facets"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
+import { ChannelPanel } from "@/features/channels/ChannelPanel"
 import { useDescribe } from "@/features/describe/use-describe"
 import { DuplicatePanel } from "@/features/duplicates/DuplicatePanel"
 import { useSelection } from "@/stores/selection"
@@ -17,7 +18,14 @@ registerStrataScopes()
 
 const EMPTY_CTX = Object.freeze({})
 
-export function PropertiesPane({ hideEmpty }: { hideEmpty: boolean }) {
+export function PropertiesPane({
+  hideEmpty,
+  canPreview,
+}: {
+  hideEmpty: boolean
+  /** Quickview is there to show an EXR channel in. */
+  canPreview: boolean
+}) {
   const { selection } = useSelection()
 
   const imageId = selection.kind === "image" ? selection.id : null
@@ -72,6 +80,7 @@ export function PropertiesPane({ hideEmpty }: { hideEmpty: boolean }) {
       </header>
       <div className="flex-1 overflow-auto" inert={stale}>
         {imageId && <DuplicatePanel key={imageId} id={imageId} />}
+        {imageId && <ChannelPanel id={imageId} canShow={canPreview} />}
         {selection.kind === "images" ? (
           <div>
             <p className="text-muted-foreground p-3 text-xs">

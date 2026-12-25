@@ -1,4 +1,5 @@
 pub mod events;
+pub mod exr;
 pub mod hash;
 pub mod job;
 pub mod metadata;
@@ -18,6 +19,7 @@ pub fn extension_for(path: &std::path::Path) -> Option<&'static str> {
     match ext.as_str() {
         "jpg" | "jpeg" => Some("jpg"),
         "png" => Some("png"),
+        "exr" => Some("exr"),
         _ => None,
     }
 }
@@ -26,6 +28,7 @@ pub fn mime_for_ext(ext: &str) -> &'static str {
     match ext {
         "jpg" => "image/jpeg",
         "png" => "image/png",
+        "exr" => "image/x-exr",
         _ => "application/octet-stream",
     }
 }

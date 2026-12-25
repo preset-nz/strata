@@ -1,7 +1,8 @@
 //! Reading a stored picture. Whatever shows or describes one (thumbnails,
 //! palettes, its shape) reads it with `open`, which is the family's reader,
 //! `preset-image`: turned upright, in sRGB. Thumbnails carry no profile and
-//! are what Quickview and the describing model see.
+//! are what Quickview and the describing model see. An EXR is rendered by
+//! `ingest::exr`, at most 1024 across.
 //!
 //! The duplicate check alone reads with `open_upright`: it hashes the numbers
 //! in the file, 16-bit detail included, and stored hashes have to keep
@@ -17,12 +18,17 @@ use image::codecs::png::PngDecoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, ImageResult, RgbaImage};
 
+use crate::ingest::exr;
+
 /// The picture as it is meant to be seen: EXIF turn applied, the colour
 /// profile or PNG gamma converted to sRGB. A file the shared reader turns away
 /// (a CMYK JPEG, one cut short, a very large one) is read by `open_upright`,
 /// so it still imports.
 pub fn open(path: &Path) -> Result<DynamicImage> {
     let bytes = std::fs::read(path)?;
+    if exr::is_exr(&bytes) {
+        return exr::render(&bytes);
+    }
     let Ok(read) = preset_image::read_image_file(&bytes) else {
         drop(bytes);
         return open_upright(path);
@@ -34,9 +40,14 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
 
 /// The width and height `open` gives, from the headers alone.
 pub fn dimensions(path: &Path) -> Result<(u32, u32)> {
-    if let Ok(size) = preset_image::image_file_dimensions(&std::fs::read(path)?) {
+    let bytes = std::fs::read(path)?;
+    if exr::is_exr(&bytes) {
+        return exr::dimensions(&bytes);
+    }
+    if let Ok(size) = preset_image::image_file_dimensions(&bytes) {
         return Ok(size);
     }
+    drop(bytes);
     let mut decoder = ImageReader::open(path)?
         .with_guessed_format()?
         .into_decoder()?;
