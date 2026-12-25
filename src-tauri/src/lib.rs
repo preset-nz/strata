@@ -1325,14 +1325,14 @@ fn duplicate_trash(
     Ok(Some(number))
 }
 
-/// The snackbar's Undo for `duplicate_trash`: takes back that step, so Edit ›
-/// Undo doesn't offer it again.
+/// The snackbar's Undo for a move to the Trash: takes back that step, so
+/// Edit › Undo doesn't offer it again.
 #[tauri::command]
-fn duplicate_trash_undo(
+fn trash_undo(
     app: AppHandle,
     state: State<'_, AppState>,
     history: State<'_, history::Curation>,
-    id: String,
+    ids: Vec<String>,
     step: u64,
 ) -> Result<(), String> {
     let taken = {
@@ -1341,35 +1341,58 @@ fn duplicate_trash_undo(
     };
     if taken {
         preset_app_kit::refresh_history(&app);
-        let _ = app.emit("library://images-restored", [&id]);
+        let _ = app.emit("library://images-restored", &ids);
     }
     Ok(())
 }
 
+/// Moves images to the Trash; one undo step, however many. Resolves with its
+/// number for the snackbar's Undo, or `None` when nothing moved.
 #[tauri::command]
 fn delete_image(
     app: AppHandle,
     state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
     ids: Vec<String>,
-) -> Result<usize, String> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let n = {
+) -> Result<Option<u64>, String> {
+    let step = {
         let conn = state.db.0.lock().unwrap();
-        soft_delete(&conn, &ids).map_err(|e| e.to_string())?
+        trash_step(&conn, &ids, "Move to Trash").map_err(|e| e.to_string())?
     };
-    if n > 0 {
-        let _ = app.emit("library://images-trashed", &ids);
-    }
-    Ok(n)
+    let Some(step) = step else {
+        return Ok(None);
+    };
+    let number = history.push(step);
+    preset_app_kit::refresh_history(&app);
+    let _ = app.emit("library://images-trashed", &ids);
+    Ok(Some(number))
 }
 
-fn soft_delete(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<usize> {
+/// Moves images to the Trash as one undo step. It holds only those that
+/// moved, so undoing leaves what was in the Trash before; `None` when none did.
+fn trash_step(
+    conn: &rusqlite::Connection,
+    ids: &[String],
+    label: &str,
+) -> rusqlite::Result<Option<history::Step>> {
+    let moved = soft_delete(conn, ids)?;
+    if moved.is_empty() {
+        return Ok(None);
+    }
+    let again = moved.clone();
+    Ok(Some(history::Step {
+        label: label.into(),
+        undo: Box::new(move |conn| Ok(restore(conn, &moved).map(drop)?)),
+        redo: Box::new(move |conn| Ok(soft_delete(conn, &again).map(drop)?)),
+    }))
+}
+
+/// Returns the ids that moved.
+fn soft_delete(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<Vec<String>> {
     let placeholders = vec!["?"; ids.len()].join(", ");
     let sql = format!(
         "UPDATE images SET deleted_at = ?, deleted_reason = COALESCE(deleted_reason, 'user') \
-         WHERE id IN ({placeholders}) AND deleted_at IS NULL"
+         WHERE id IN ({placeholders}) AND deleted_at IS NULL RETURNING id"
     );
     // The timestamp comes from chrono, like every other, so the purge
     // sweep's `deleted_at < ?` compares like with like.
@@ -1377,7 +1400,9 @@ fn soft_delete(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<
     let bound: Vec<&dyn rusqlite::ToSql> = std::iter::once(&deleted_at as &dyn rusqlite::ToSql)
         .chain(ids.iter().map(|id| id as &dyn rusqlite::ToSql))
         .collect();
-    conn.prepare(&sql)?.execute(bound.as_slice())
+    let mut update = conn.prepare(&sql)?;
+    let moved = update.query_map(bound.as_slice(), |r| r.get(0))?;
+    moved.collect()
 }
 
 fn restore(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<usize> {
@@ -2044,7 +2069,7 @@ pub fn run() {
             duplicate_review,
             duplicate_keep_both,
             duplicate_trash,
-            duplicate_trash_undo,
+            trash_undo,
             delete_image,
             restore_image,
             purge_image,
@@ -2473,12 +2498,53 @@ mod catalog_round_trip {
     }
 
     #[test]
+    fn moving_several_to_the_trash_is_one_undo_step() {
+        let (db, _, dir) = ingest::pixels::tests::catalog();
+        for id in ["a", "b", "c", "d"] {
+            ingest::pixels::tests::insert(&db, id, "unused");
+        }
+        let conn = db.0.lock().unwrap();
+        let trashed = || -> Vec<String> {
+            conn.prepare("SELECT id FROM images WHERE deleted_at IS NOT NULL ORDER BY id")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        let ids = ["a", "b", "c"].map(String::from);
+        soft_delete(&conn, &ids[..1]).unwrap();
+
+        let history = history::Curation::default();
+        let step = trash_step(&conn, &ids, "Move to Trash").unwrap().unwrap();
+        assert_eq!(step.label, "Move to Trash");
+        assert_eq!(trashed(), ["a", "b", "c"]);
+        assert!(
+            trash_step(&conn, &ids, "Move to Trash").unwrap().is_none(),
+            "no step when nothing moved"
+        );
+        assert!(trash_step(&conn, &[], "Move to Trash").unwrap().is_none());
+
+        (step.undo)(&conn).unwrap();
+        assert_eq!(trashed(), ["a"], "what was in the Trash before stays");
+        (step.redo)(&conn).unwrap();
+        assert_eq!(trashed(), ["a", "b", "c"]);
+
+        let number = history.push(step);
+        assert!(history.take_back(&conn, number).unwrap());
+        assert_eq!(trashed(), ["a"]);
+        assert!(!history.take_back(&conn, number).unwrap(), "only once");
+        drop(conn);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn trash_then_purge_sweep_compares_timestamps() {
         let (db, dir) = catalog();
         ingest_one(&db, &dir);
         let conn = db.0.lock().unwrap();
 
-        assert_eq!(soft_delete(&conn, &[IMAGE.to_string()]).unwrap(), 1);
+        assert_eq!(soft_delete(&conn, &[IMAGE.to_string()]).unwrap(), [IMAGE]);
         let (where_sql, bound) =
             build_where(&[], &[], &[], None, None, None, DeletedFilter::OnlyDeleted);
         let trashed = list(&conn, &where_sql, &bound, &sort_clause("deleted", None));

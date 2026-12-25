@@ -1,13 +1,14 @@
 import { useCallback } from "react"
 import { useSnackbar } from "@/components/ui/use-snackbar"
-import { deleteImages, restoreImages } from "./api"
+import { deleteImages, undoTrash } from "./api"
 
 /** Moves the images and resolves with how to take that back. */
 type TrashRoute = (ids: string[]) => Promise<() => unknown>
 
 const toTrash: TrashRoute = async (ids) => {
-  await deleteImages(ids)
-  return () => restoreImages(ids)
+  const step = await deleteImages(ids)
+  if (step === null) throw new Error("already in the Trash")
+  return () => undoTrash(ids, step)
 }
 
 /**
@@ -15,8 +16,8 @@ const toTrash: TrashRoute = async (ids) => {
  * and the drag-onto-Trash-rail gestures end here. UI-side state (optimistic
  * removal, count refresh) is driven by the `library://images-trashed` and
  * `library://images-restored` Tauri events that the backend emits — this hook
- * stays focused on the API call and the Undo snackbar. A duplicate's decision
- * passes its own route, which is also an Edit › Undo step.
+ * stays focused on the API call and the Undo snackbar. Either is one Edit ›
+ * Undo step. A duplicate's decision passes its own route, with its own title.
  */
 export function useMoveToTrash() {
   const { show } = useSnackbar()

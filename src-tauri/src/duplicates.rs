@@ -82,14 +82,11 @@ pub fn trash_step(conn: &Connection, id: &str) -> Result<Option<Step>> {
     if review(conn, id)?.is_none() {
         return Ok(None);
     }
-    let ids = vec![id.to_string()];
-    crate::soft_delete(conn, &ids)?;
-    let (undo, redo) = (ids.clone(), ids);
-    Ok(Some(Step {
-        label: "Move Duplicate to Trash".into(),
-        undo: Box::new(move |conn| Ok(crate::restore(conn, &undo).map(drop)?)),
-        redo: Box::new(move |conn| Ok(crate::soft_delete(conn, &redo).map(drop)?)),
-    }))
+    Ok(crate::trash_step(
+        conn,
+        &[id.to_string()],
+        "Move Duplicate to Trash",
+    )?)
 }
 
 /// One fact about both images: the reference's and the waiting one's.
