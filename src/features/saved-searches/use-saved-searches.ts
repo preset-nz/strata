@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
+import { PRODUCT_NAME } from "@/branding"
 import { useSnackbar } from "@/components/ui/use-snackbar"
 import {
   deleteSearch,
@@ -91,7 +92,7 @@ export function useSavedSearches(
       if (q) apply(q)
       else
         show({
-          message: `"${s.name}" was saved by a newer Strata and can't run here.`,
+          message: `"${s.name}" was saved by a newer ${PRODUCT_NAME} and can't run here.`,
         })
     },
     [apply, show]

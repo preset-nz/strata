@@ -1,6 +1,7 @@
 import { Plus } from "@phosphor-icons/react"
 import { LibraryHeader } from "@preset.nz/ux-kit"
 import type { RefObject } from "react"
+import { PRODUCT_NAME } from "@/branding"
 import { Button } from "@/components/ui/button"
 
 type Props = {
@@ -46,7 +47,7 @@ export function AppHeader({
 
   return (
     <LibraryHeader
-      title="Strata"
+      title={PRODUCT_NAME}
       summary={
         <>
           <span className="text-muted-foreground text-xs">{summary}</span>

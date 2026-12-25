@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react"
 
+import { PRODUCT_NAME } from "@/branding"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import type { PrescanSummary } from "./api"
@@ -79,7 +80,7 @@ export function ImportConfirmation({ scan, onConfirm, onCancel, busy }: Props) {
       )}
 
       <p className="mt-3 text-sm">
-        About to import {selection} into Strata.{" "}
+        About to import {selection} into {PRODUCT_NAME}.{" "}
         {scan.keep_source_files
           ? "Source files stay where they are."
           : `Those ${plural(images, "source file", "source files")} will be moved to the Trash after each successful import.`}{" "}
