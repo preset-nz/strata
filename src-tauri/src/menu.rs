@@ -23,6 +23,12 @@ pub const DESCRIBE_PAUSE: &str = "image.describe_pause";
 pub const COPY_PATH: &str = "image.copy_path";
 pub const COPY_SOURCE_PATH: &str = "image.copy_source_path";
 
+/// The Document menu, for the apps' documents (`documents.rs`). Copy Path
+/// stays in Image, where its chord is, and takes documents too.
+pub const DOCUMENT_OPEN: &str = "document.open";
+pub const DOCUMENT_REVEAL: &str = "document.reveal";
+pub const DOCUMENT_REMOVE: &str = "document.remove";
+
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 
 /// Show the Settings window, creating it the first time. Same frontend, told
@@ -88,7 +94,23 @@ fn commands() -> Vec<Command> {
     ]
     .into_iter()
     .chain(image_commands())
+    .chain(document_commands())
     .collect()
+}
+
+fn document_commands() -> Vec<Command> {
+    let item = |id: &str, title: &str, section| {
+        Command::item(id, title)
+            .domain("Document")
+            .section(section)
+            .disabled()
+    };
+    vec![
+        // Cmd+O opens the selection, as in the Finder.
+        item(DOCUMENT_OPEN, "Open", 0).accelerator("CmdOrCtrl+O"),
+        item(DOCUMENT_REVEAL, "Show in Finder", 0),
+        item(DOCUMENT_REMOVE, "Remove from Strata", 1),
+    ]
 }
 
 /// The Image menu: curation of the selected image, and collections. Bare keys, as Lightroom and

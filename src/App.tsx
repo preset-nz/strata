@@ -54,6 +54,16 @@ import {
   useDescribe,
   useDescribeFeed,
 } from "./features/describe/use-describe"
+import { DocumentsSheet } from "./features/documents/DocumentsSheet"
+import { useDocuments } from "./features/documents/use-documents"
+import {
+  DOCUMENT_SORT_KEYS,
+  documentCommands,
+  projectDocuments,
+  projectNameOf,
+  searchDocuments,
+  sortDocuments,
+} from "./features/documents/view"
 import { duplicateCount } from "./features/duplicates/api"
 import { reviewRow } from "./features/duplicates/rules"
 import {
@@ -99,7 +109,11 @@ import {
   useQuickview,
 } from "./stores/quickview"
 import { useSearchRequest } from "./stores/search-request"
-import { selectedImageIds, useSelection } from "./stores/selection"
+import {
+  selectedDocumentIds,
+  selectedImageIds,
+  useSelection,
+} from "./stores/selection"
 
 type View =
   | { kind: "idle" }
@@ -128,7 +142,7 @@ const EMPTY_LABEL_COUNTS: Record<LabelSelector, number> = {
   >),
 }
 
-type Panel = "library" | "trash"
+type Panel = "library" | "documents" | "trash"
 
 type LibraryCounts = {
   total: number
@@ -212,15 +226,25 @@ function AppShell() {
     "strata.trash.sortDirection",
     "desc"
   )
+  const [documentSort, setDocumentSort] = usePersistedState<{
+    key: SortKey
+    direction: SortDirection
+  }>("strata.documents.sort", { key: "updated", direction: "desc" })
   const onSortChange = useCallback(
     (key: SortKey) => {
       if (panel === "trash") return
-      setSortState({ key, direction: DEFAULT_DIRECTION[key] })
+      const set = panel === "documents" ? setDocumentSort : setSortState
+      set({ key, direction: DEFAULT_DIRECTION[key] })
     },
-    [panel, setSortState]
+    [panel, setSortState, setDocumentSort]
   )
   const onDirectionToggle = useCallback(() => {
-    if (panel === "trash") {
+    if (panel === "documents") {
+      setDocumentSort((prev) => ({
+        ...prev,
+        direction: prev.direction === "asc" ? "desc" : "asc",
+      }))
+    } else if (panel === "trash") {
       setTrashDirection((prev) => (prev === "asc" ? "desc" : "asc"))
     } else {
       setSortState((prev) => ({
@@ -228,7 +252,7 @@ function AppShell() {
         direction: prev.direction === "asc" ? "desc" : "asc",
       }))
     }
-  }, [panel, setSortState, setTrashDirection])
+  }, [panel, setSortState, setTrashDirection, setDocumentSort])
   const leftPanel = usePanelState(
     usePersistedState<PanelState>("strata.shell.panel.left", {
       width: LEFT_PANEL.default,
@@ -336,6 +360,14 @@ function AppShell() {
     setReviewing(false)
     setSelectedBatchId(null)
     if (selection.kind === "batch") clear()
+  }, [leaveIngestView, selection.kind, clear])
+
+  const onSelectDocuments = useCallback(() => {
+    leaveIngestView()
+    setPanel("documents")
+    setReviewing(false)
+    setSelectedBatchId(null)
+    if (selection.kind !== "documents") clear()
   }, [leaveIngestView, selection.kind, clear])
 
   const bucketsForQuery = useMemo(
@@ -620,6 +652,57 @@ function AppShell() {
     [coll, proj, selectedCollectionId, selectedProjectKey]
   )
 
+  // The documents on screen: all of them in their own view, and a project's
+  // beside its pictures.
+  const docs = useDocuments()
+  const projectFolder = proj.projects.find(
+    (p) => p.key === selectedProjectKey
+  )?.folder
+  const pictureFilters =
+    selectedBuckets.size +
+    selectedOrientations.size +
+    selectedLabels.size +
+    (selectedBatchId ? 1 : 0) +
+    (selectedCollectionId ? 1 : 0) +
+    (reviewing ? 1 : 0)
+  const shownDocuments = useMemo(() => {
+    if (panel === "documents") {
+      return sortDocuments(
+        searchDocuments(docs.documents, searchText),
+        documentSort.key,
+        documentSort.direction
+      )
+    }
+    if (panel !== "library") return []
+    return sortDocuments(
+      projectDocuments(docs.documents, projectFolder, {
+        query: searchQuery,
+        pictureFilters,
+      }),
+      "updated",
+      "desc"
+    )
+  }, [
+    panel,
+    docs.documents,
+    searchText,
+    searchQuery,
+    documentSort,
+    projectFolder,
+    pictureFilters,
+  ])
+  const chosenDocuments = useMemo(() => {
+    const ids = selectedDocumentIds(selection)
+    return shownDocuments.filter((d) => ids.includes(d.id))
+  }, [selection, shownDocuments])
+  // A document that left the screen (removed, searched away) isn't selected.
+  useEffect(() => {
+    const ids = selectedDocumentIds(selection)
+    if (ids.length > chosenDocuments.length) {
+      useSelection.getState().selectDocuments(chosenDocuments.map((d) => d.id))
+    }
+  }, [selection, chosenDocuments])
+
   // The menu's commands, by the ids `src-tauri/src/menu.rs` declares. app-kit
   // owns Undo and Redo, keeps enabled and checked state in step with the
   // menu, and sends Cmd+Z to a focused text field.
@@ -672,10 +755,26 @@ function AppShell() {
         pressed: describeProgress.state === "paused",
         run: () => void togglePause(describeProgress),
       },
-      // Chorded, so it stays on while a text field has focus.
+      // Chorded, so it stays on while a text field has focus. Takes
+      // documents too: it is the one command both have.
       "image.copy_path": {
-        enabled: selectedImages.length > 0,
-        run: () => void copyPaths(selectedImages, "library"),
+        enabled: selectedImages.length > 0 || chosenDocuments.length > 0,
+        run: () => {
+          if (chosenDocuments.length > 0) docs.copyPaths(chosenDocuments)
+          else void copyPaths(selectedImages, "library")
+        },
+      },
+      "document.open": {
+        enabled: documentCommands(chosenDocuments).open,
+        run: () => docs.open(chosenDocuments),
+      },
+      "document.reveal": {
+        enabled: documentCommands(chosenDocuments).reveal,
+        run: () => docs.reveal(chosenDocuments[0]),
+      },
+      "document.remove": {
+        enabled: documentCommands(chosenDocuments).remove,
+        run: () => docs.remove(chosenDocuments),
       },
       "image.copy_source_path": {
         enabled: selectedImages.length > 0,
@@ -716,7 +815,8 @@ function AppShell() {
           searchRef.current?.select()
         },
       },
-      "edit.save_search": { run: startNaming },
+      // A saved search is over pictures.
+      "edit.save_search": { enabled: panel !== "documents", run: startNaming },
       "view.quick_look": {
         enabled: canQuickLook,
         run: () => toggleQuickLook(selection, anchor),
@@ -749,6 +849,12 @@ function AppShell() {
       proj.startCreating,
       runDescribe,
       describeProgress,
+      chosenDocuments,
+      docs.open,
+      docs.reveal,
+      docs.remove,
+      docs.copyPaths,
+      panel,
     ]
   )
   useCommands(bindings)
@@ -965,6 +1071,16 @@ function AppShell() {
         </>
       )
     }
+    if (panel === "documents") {
+      return (
+        <DocumentsSheet
+          shown={shownDocuments}
+          commands={docs}
+          searching={searchText.trim() !== ""}
+          cellSize={cardSize}
+        />
+      )
+    }
     if (panel === "trash") {
       return (
         <TrashSheet
@@ -991,9 +1107,14 @@ function AppShell() {
         settled={searchSettled}
         cellSize={cardSize}
         onLibraryChanged={refreshCounts}
+        documents={shownDocuments}
+        documentCommands={docs}
       />
     )
   }, [
+    shownDocuments,
+    docs,
+    searchText,
     searchQuery,
     searchSettled,
     labelsForQuery,
@@ -1034,9 +1155,10 @@ function AppShell() {
       )}
       <ThemeSync />
       <AppHeader
-        total={totalCount}
-        filtered={filteredCount}
-        activeFilterCount={activeFilterCount}
+        documents={panel === "documents"}
+        total={panel === "documents" ? docs.documents.length : totalCount}
+        filtered={panel === "documents" ? shownDocuments.length : filteredCount}
+        activeFilterCount={panel === "documents" ? 0 : activeFilterCount}
         onAdd={handleAdd}
         addDisabled={addDisabled}
         onBack={view.kind !== "idle" ? handleBack : undefined}
@@ -1067,12 +1189,28 @@ function AppShell() {
             labelCounts={labelCounts}
             selectedLabels={selectedLabels}
             onToggleLabel={toggleLabel}
-            sort={panel === "trash" ? "deleted" : sortState.key}
+            sort={
+              panel === "trash"
+                ? "deleted"
+                : panel === "documents"
+                  ? documentSort.key
+                  : sortState.key
+            }
             onSortChange={onSortChange}
-            direction={panel === "trash" ? trashDirection : sortState.direction}
+            direction={
+              panel === "trash"
+                ? trashDirection
+                : panel === "documents"
+                  ? documentSort.direction
+                  : sortState.direction
+            }
             onDirectionToggle={onDirectionToggle}
             sortOptions={
-              panel === "trash" ? TRASH_SORT_KEYS : LIBRARY_SORT_KEYS
+              panel === "trash"
+                ? TRASH_SORT_KEYS
+                : panel === "documents"
+                  ? DOCUMENT_SORT_KEYS
+                  : LIBRARY_SORT_KEYS
             }
             batches={batches}
             selectedBatchId={selectedBatchId}
@@ -1087,12 +1225,15 @@ function AppShell() {
             reviewing={reviewing}
             onSelectReview={onSelectReview}
             onSelectLibrary={onSelectLibrary}
-            filtersDisabled={panel === "trash"}
+            documentTotal={docs.documents.length}
+            documentsActive={panel === "documents"}
+            onSelectDocuments={onSelectDocuments}
+            filtersDisabled={panel !== "library"}
             projectCount={proj.projects.filter((p) => !p.archived).length}
             projects={
               <ProjectList
                 projects={proj.projects}
-                selectedKey={selectedProjectKey}
+                selectedKey={panel === "documents" ? null : selectedProjectKey}
                 disabled={panel === "trash"}
                 onSelect={(key) => {
                   leaveIngestView()
@@ -1109,7 +1250,7 @@ function AppShell() {
             collections={
               <CollectionList
                 collections={coll.collections}
-                selectedId={selectedCollectionId}
+                selectedId={panel === "documents" ? null : selectedCollectionId}
                 disabled={panel === "trash"}
                 onSelect={(id) => {
                   leaveIngestView()
@@ -1151,6 +1292,12 @@ function AppShell() {
           {...rightPanel.panelProps}
         >
           <PropertiesPane
+            documents={chosenDocuments}
+            documentProject={
+              chosenDocuments.length === 1
+                ? projectNameOf(chosenDocuments[0].path, proj.projects)
+                : null
+            }
             hideEmpty={hideEmpty}
             canPreview={panel === "library" && view.kind === "idle"}
           />

@@ -1,5 +1,6 @@
 import { ContextMenu } from "@base-ui/react/context-menu"
 import { cn } from "@/lib/utils"
+import { menuItem, popup, separator } from "./menu-look"
 
 /** One "Add to <title> ›" submenu: collections, projects. */
 export type GroupMenu = {
@@ -142,12 +143,3 @@ export function CardContextMenu({
     </ContextMenu.Root>
   )
 }
-
-const popup =
-  "z-50 min-w-44 rounded-sm border border-border bg-popover p-1 text-xs shadow-md outline-none"
-const separator = "my-1 h-px bg-border"
-
-const menuItem = cn(
-  "flex w-full cursor-default items-center rounded-xs px-2 py-1 text-xs outline-none select-none",
-  "data-[highlighted]:bg-muted data-[highlighted]:text-foreground"
-)

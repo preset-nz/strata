@@ -1,4 +1,4 @@
-import { CopySimple, Heart, Images, Trash } from "@phosphor-icons/react"
+import { CopySimple, Files, Heart, Images, Trash } from "@phosphor-icons/react"
 import { usePersistedState } from "@preset.nz/preferences"
 import { Rail, RailRow, RailSection, RailSort } from "@preset.nz/ux-kit"
 import { useState } from "react"
@@ -65,6 +65,9 @@ type Props = {
   libraryTotal: number
   libraryActive: boolean
   onSelectLibrary: () => void
+  documentTotal: number
+  documentsActive: boolean
+  onSelectDocuments: () => void
   /** Pixel duplicates waiting for a decision, and whether the grid shows them. */
   waitingCount: number
   reviewing: boolean
@@ -113,6 +116,9 @@ export function LeftRail({
   libraryTotal,
   libraryActive,
   onSelectLibrary,
+  documentTotal,
+  documentsActive,
+  onSelectDocuments,
   waitingCount,
   reviewing,
   onSelectReview,
@@ -161,6 +167,22 @@ export function LeftRail({
         count={libraryTotal}
         selected={libraryActive}
         onClick={onSelectLibrary}
+      />
+      <RailRow
+        variant="nav"
+        leading={
+          <Files
+            weight="bold"
+            className={cn(
+              "size-3 shrink-0",
+              documentsActive ? "text-foreground" : "text-muted-foreground"
+            )}
+          />
+        }
+        label="Documents"
+        count={documentTotal}
+        selected={documentsActive}
+        onClick={onSelectDocuments}
       />
       {review.shown && (
         <RailRow

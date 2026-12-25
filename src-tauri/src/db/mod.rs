@@ -444,6 +444,28 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ALTER TABLE images ADD COLUMN thumbs_version TEXT;
     "#,
     ),
+    // v15 — The apps' documents, listed in place (`documents.rs`). Strata
+    // records a path and never copies or moves the file, so none of the
+    // `images` columns apply. `seen` is when Strata first listed it,
+    // `problem` why a listed file can no longer be read.
+    (
+        15,
+        r#"
+    CREATE TABLE documents (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        modified TEXT NOT NULL,
+        seen TEXT NOT NULL,
+        missing_since TEXT,
+        removed_at TEXT,
+        problem TEXT
+    );
+    "#,
+    ),
 ];
 
 /// Work a migration's SQL can't do, run in its transaction after the SQL.
@@ -629,6 +651,39 @@ mod tests {
             )
             .unwrap();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn migration_15_adds_documents_to_a_catalog_the_previous_version_made() {
+        register_vec_extension();
+        let conn = Connection::open_in_memory().unwrap();
+        configure(&conn).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);",
+        )
+        .unwrap();
+        for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 14) {
+            conn.execute_batch(sql).unwrap();
+            for (_, run) in AFTER.iter().filter(|(v, _)| v == version) {
+                run(&conn).unwrap();
+            }
+            conn.execute("INSERT INTO schema_version VALUES (?, 'then')", [version])
+                .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO saved_search (id, name, query, created_at, updated_at)
+             VALUES ('s', 'Bark', '{}', 't', 't')",
+            [],
+        )
+        .unwrap();
+
+        apply_migrations(&conn).unwrap();
+
+        let count = |table: &str| -> i64 {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((count("saved_search"), count("documents")), (1, 0));
     }
 
     #[test]
