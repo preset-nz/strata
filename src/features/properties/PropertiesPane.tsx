@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react"
 import { useDescribe } from "@/features/describe/use-describe"
 import { useSelection } from "@/stores/selection"
 import { DescribeSummary } from "./DescribeSummary"
+import { filledScope } from "./hide-empty"
 import { registerStrataRenderers } from "./renderers"
 import { registerStrataScopes } from "./scopes"
 import { useBatchDetails } from "./useBatchDetails"
@@ -15,7 +16,7 @@ registerStrataScopes()
 
 const EMPTY_CTX = Object.freeze({})
 
-export function PropertiesPane() {
+export function PropertiesPane({ hideEmpty }: { hideEmpty: boolean }) {
   const { selection } = useSelection()
 
   const imageId = selection.kind === "image" ? selection.id : null
@@ -30,8 +31,12 @@ export function PropertiesPane() {
     void queryClient.invalidateQueries({ queryKey: ["describe-summary"] })
   }, [done, state, queryClient])
 
-  const details = useImageDetails(imageId)
-  const batch = useBatchDetails(batchId)
+  // With empty rows hidden, the last panel stays up while the next one loads,
+  // so rows don't drop out and come back.
+  const details = useImageDetails(imageId, hideEmpty)
+  const batch = useBatchDetails(batchId, hideEmpty)
+  // Still the last image's panel: nothing typed now may reach the next one.
+  const stale = details !== null && details.id !== imageId
 
   const title = useMemo(() => {
     if (selection.kind === "image") return "Image"
@@ -46,6 +51,14 @@ export function PropertiesPane() {
     return EMPTY_CTX
   }, [selection.kind, details, batch])
 
+  // Before the first details arrive every row looks empty: draw nothing yet.
+  const loaded = ctx !== EMPTY_CTX
+  const filled = useMemo(
+    () =>
+      hideEmpty && loaded ? filledScope(selection.kind, selection, ctx) : null,
+    [hideEmpty, loaded, selection, ctx]
+  )
+
   return (
     <aside
       data-testid="properties-pane"
@@ -56,7 +69,7 @@ export function PropertiesPane() {
           {title}
         </h2>
       </header>
-      <div className="flex-1 overflow-auto">
+      <div className="flex-1 overflow-auto" inert={stale}>
         {selection.kind === "images" ? (
           <div>
             <p className="text-muted-foreground p-3 text-xs">
@@ -70,9 +83,10 @@ export function PropertiesPane() {
               Select an image or a batch to see its properties.
             </p>
           </div>
-        ) : (
+        ) : hideEmpty && !filled ? null : (
           <PropertyPanel
-            scopeKey={selection.kind}
+            scopeKey={filled?.scopeKey ?? selection.kind}
+            labelWidth={filled?.labelWidth}
             selection={selection}
             ctx={ctx}
             readOnly

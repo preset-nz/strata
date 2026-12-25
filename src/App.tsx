@@ -76,6 +76,7 @@ import { copyPaths } from "./features/paths/copy-paths"
 import { NewProjectDialog } from "./features/projects/NewProjectDialog"
 import { ProjectList } from "./features/projects/ProjectList"
 import { useProjects } from "./features/projects/use-projects"
+import { useHideEmpty } from "./features/properties/hide-empty"
 import { PropertiesPane } from "./features/properties/PropertiesPane"
 import {
   paletteMarkers,
@@ -237,6 +238,8 @@ function AppShell() {
     }),
     RIGHT_PANEL
   )
+
+  const [hideEmpty, toggleHideEmpty] = useHideEmpty()
 
   const toggleLeft = leftPanel.toggle
   const toggleRight = rightPanel.toggle
@@ -668,10 +671,16 @@ function AppShell() {
         pressed: markers.on,
         run: paletteMarkers.toggle,
       },
+      "view.hide_empty_properties": {
+        pressed: hideEmpty,
+        run: toggleHideEmpty,
+      },
     }),
     [
       startNaming,
       markers.on,
+      hideEmpty,
+      toggleHideEmpty,
       canMark,
       selectedImages,
       allFavourite,
@@ -1078,7 +1087,7 @@ function AppShell() {
           className={PANEL_LOOK}
           {...rightPanel.panelProps}
         >
-          <PropertiesPane />
+          <PropertiesPane hideEmpty={hideEmpty} />
         </SidePanel>
       </div>
       <LibraryStatusBar cardSize={cardSize} onCardSizeChange={setCardSize}>
