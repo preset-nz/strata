@@ -11,6 +11,7 @@ use serde::Serialize;
 use super::colour::{lab_chroma, lab_delta_e, lab_hue_deg, lab_to_srgb, srgb_to_lab, Lab, Srgb};
 use super::kmeans::kmeans_pp;
 use super::vga16;
+use crate::ingest::thumb::open_upright;
 
 pub const ALLOWED_K: [usize; 3] = [4, 8, 16];
 /// Marker counts the palette inspector offers.
@@ -51,7 +52,7 @@ pub fn extract(source: &Path, k: usize) -> Result<Vec<ExtractedSwatch>> {
     if !ALLOWED_K.contains(&k) {
         bail!("k must be one of {ALLOWED_K:?}");
     }
-    let points = sample(&image::open(source)?);
+    let points = sample(&open_upright(source)?);
     Ok(swatches(&points, k))
 }
 
@@ -63,7 +64,7 @@ pub fn markers(source: &Path, n: usize) -> Result<Vec<Marker>> {
     if !ALLOWED_MARKERS.contains(&n) {
         bail!("markers must be one of {ALLOWED_MARKERS:?}");
     }
-    let img = image::open(source)?;
+    let img = open_upright(source)?;
     let found = swatches(&sample(&img), n);
     let grid = img
         .resize(REGION_SIDE, REGION_SIDE, FilterType::Triangle)
