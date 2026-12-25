@@ -29,7 +29,7 @@ sha2 = "0.11"
 walkdir = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The family's one reader of PNG and JPEG files (`ingest/picture.rs`).
-preset-image = { version = "0.1", features = ["png-jpeg"] }
+preset-image = { version = "0.1.0", features = ["png-jpeg"] }
 # Only to see whether a PNG has a gamma (`ingest/picture.rs`).
 png = "0.18"
 trash = "5"
@@ -53,7 +53,3 @@ tauri-plugin-clipboard-manager = "2"
 [dev-dependencies]
 # Test pictures carry a Display P3 profile made here.
 moxcms = "0.8"
-
-# Goes once preset-image is released on crates.io.
-[patch.crates-io]
-preset-image = { path = "../../../packages/main/image" }

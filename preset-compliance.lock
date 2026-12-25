@@ -11,11 +11,11 @@ sha256 = "35d0bd332ddbb325a26e51117ed33a107b4b70b0e4bead3179bb01b7605e299e"
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "ff1721c2259e394db58a2db4b5820fc4a802e1b9154f481dd91db7ad5e271be5"
+sha256 = "418a832c77ec8b58986f86b9b2bcbd0b1172424ef931ccb17701c0c5ed467f5f"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "37fc856a12ea105b3341506c196ef800067a80d2db968e9b20c735eb44590c54"
+sha256 = "db9cff360e2bfb089b7d239d4545fb44003e50979942b0f55810b1c0b0868342"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2333,7 +2333,7 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "preset-image"
 version = "0.1.0"
-source = "path"
+source = "registry"
 declared = "MIT"
 scope = "shipped"
 
