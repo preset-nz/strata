@@ -362,152 +362,6 @@ pub fn rerank_models(base_url: String, api_key: String) -> Result<Vec<ModelEntry
     http(base_url, api_key).rerank_models()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::preferences::schema;
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-    use std::path::Path;
-
-    fn prefs() -> (Preferences, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("strata-describe-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = Preferences::open(
-            schema(Path::new("/tmp/store"), Path::new("/tmp/catalog.sqlite")),
-            dir.join("preferences.toml"),
-        );
-        (p, dir)
-    }
-
-    #[test]
-    fn settings_are_none_until_a_model_is_set() {
-        let (p, dir) = prefs();
-        assert!(settings(&p).is_none());
-        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
-        let s = settings(&p).expect("server and model are set");
-        assert_eq!(s.client.model, "qwen3-vl-8b");
-        assert_eq!(s.client.base_url, client::KNOWN_SERVERS[0].1);
-        assert!(s.embedding_model.is_empty());
-        p.set(DESCRIBE_EMBEDDING_MODEL, "qwen3-embedding").unwrap();
-        p.set(DESCRIBE_API_KEY, " k ").unwrap();
-        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
-        let s = settings(&p).unwrap();
-        assert_eq!(s.embedding_model, "qwen3-embedding");
-        assert_eq!(s.client.api_key, "k");
-        assert_eq!(s.language, Language::German);
-        p.set(DESCRIBE_BASE_URL, "").unwrap();
-        assert!(settings(&p).is_none());
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn german_is_on_with_deutsch_and_from_the_recorded_answer() {
-        let (p, dir) = prefs();
-        let db = Db::open(&dir.join("catalog.sqlite")).unwrap();
-        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
-        assert_eq!(
-            translation(&p, &db),
-            pass::Translate {
-                on: false,
-                since: None
-            }
-        );
-        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
-        assert_eq!(
-            translation(&p, &db),
-            pass::Translate {
-                on: true,
-                since: None
-            }
-        );
-        record_answer(&db.0.lock().unwrap(), true).unwrap();
-        assert_eq!(
-            translation(&p, &db).since,
-            Some(chrono::DateTime::UNIX_EPOCH)
-        );
-        record_answer(&db.0.lock().unwrap(), false).unwrap();
-        let since = translation(&p, &db).since.unwrap();
-        assert!(chrono::Utc::now() - since < chrono::Duration::seconds(5));
-        p.set(DESCRIBE_LANGUAGE, "en").unwrap();
-        assert!(
-            !translation(&p, &db).on,
-            "back to English stops translating"
-        );
-        assert_eq!(language(&p), Language::English);
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn language_follows_the_locale() {
-        assert_eq!(language_for_locale(Some("de-DE")), "de");
-        assert_eq!(language_for_locale(Some("en-NZ")), "en");
-        assert_eq!(language_for_locale(None), "en");
-    }
-
-    #[test]
-    fn servers_are_the_known_ones() {
-        let s = servers();
-        assert_eq!(s.len(), client::KNOWN_SERVERS.len());
-        assert_eq!(s[0].name, "oMLX");
-        assert_eq!(s[0].address, "localhost:8000");
-        assert_eq!(s[1].name, "LM Studio");
-    }
-
-    /// Answers every request with `body` until the process ends; returns the base URL.
-    fn stub(body: &'static str) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { break };
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
-                let reply = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(reply.as_bytes());
-            }
-        });
-        format!("http://127.0.0.1:{port}/v1")
-    }
-
-    // LM Studio's listing: chat, vision and embedding models with a type.
-    const LM_STUDIO: &str = r#"{"data":[
-        {"id":"qwen3-vl-8b-instruct","type":"vlm","state":"loaded"},
-        {"id":"text-embedding-qwen3-embedding-0.6b","type":"embeddings","state":"not-loaded"}]}"#;
-
-    #[test]
-    fn models_are_split_by_kind() {
-        let url = stub(LM_STUDIO);
-        let chat: Vec<_> = chat_models(url.clone(), String::new())
-            .unwrap()
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(chat, ["qwen3-vl-8b-instruct"]);
-        let embed: Vec<_> = embedding_models(url, String::new())
-            .unwrap()
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(embed, ["text-embedding-qwen3-embedding-0.6b"]);
-    }
-
-    #[test]
-    fn a_dead_address_says_nothing_answers() {
-        // Bind, note the port, drop: nothing listens there any more.
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let err = chat_models(format!("http://127.0.0.1:{port}/v1"), String::new()).unwrap_err();
-        assert!(err.contains("Nothing answers"), "{err}");
-    }
-}
-
 /// The Search model as saved now, with the server it is asked on; an empty
 /// name means search by meaning is off.
 pub fn embedding_model(prefs: &Preferences) -> vector::ModelRef {
@@ -686,4 +540,150 @@ pub fn reembed(db: &Db, prefs: &Preferences) -> Result<usize, String> {
         return Err("No Search model is set.".into());
     }
     vector::embed_pending(db, &Http::new(&s.client), &embedding_model(prefs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preferences::schema;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+
+    fn prefs() -> (Preferences, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("strata-describe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = Preferences::open(
+            schema(Path::new("/tmp/store"), Path::new("/tmp/catalog.sqlite")),
+            dir.join("preferences.toml"),
+        );
+        (p, dir)
+    }
+
+    #[test]
+    fn settings_are_none_until_a_model_is_set() {
+        let (p, dir) = prefs();
+        assert!(settings(&p).is_none());
+        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+        let s = settings(&p).expect("server and model are set");
+        assert_eq!(s.client.model, "qwen3-vl-8b");
+        assert_eq!(s.client.base_url, client::KNOWN_SERVERS[0].1);
+        assert!(s.embedding_model.is_empty());
+        p.set(DESCRIBE_EMBEDDING_MODEL, "qwen3-embedding").unwrap();
+        p.set(DESCRIBE_API_KEY, " k ").unwrap();
+        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
+        let s = settings(&p).unwrap();
+        assert_eq!(s.embedding_model, "qwen3-embedding");
+        assert_eq!(s.client.api_key, "k");
+        assert_eq!(s.language, Language::German);
+        p.set(DESCRIBE_BASE_URL, "").unwrap();
+        assert!(settings(&p).is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn german_is_on_with_deutsch_and_from_the_recorded_answer() {
+        let (p, dir) = prefs();
+        let db = Db::open(&dir.join("catalog.sqlite")).unwrap();
+        p.set(DESCRIBE_MODEL, "qwen3-vl-8b").unwrap();
+        assert_eq!(
+            translation(&p, &db),
+            pass::Translate {
+                on: false,
+                since: None
+            }
+        );
+        p.set(DESCRIBE_LANGUAGE, "de").unwrap();
+        assert_eq!(
+            translation(&p, &db),
+            pass::Translate {
+                on: true,
+                since: None
+            }
+        );
+        record_answer(&db.0.lock().unwrap(), true).unwrap();
+        assert_eq!(
+            translation(&p, &db).since,
+            Some(chrono::DateTime::UNIX_EPOCH)
+        );
+        record_answer(&db.0.lock().unwrap(), false).unwrap();
+        let since = translation(&p, &db).since.unwrap();
+        assert!(chrono::Utc::now() - since < chrono::Duration::seconds(5));
+        p.set(DESCRIBE_LANGUAGE, "en").unwrap();
+        assert!(
+            !translation(&p, &db).on,
+            "back to English stops translating"
+        );
+        assert_eq!(language(&p), Language::English);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn language_follows_the_locale() {
+        assert_eq!(language_for_locale(Some("de-DE")), "de");
+        assert_eq!(language_for_locale(Some("en-NZ")), "en");
+        assert_eq!(language_for_locale(None), "en");
+    }
+
+    #[test]
+    fn servers_are_the_known_ones() {
+        let s = servers();
+        assert_eq!(s.len(), client::KNOWN_SERVERS.len());
+        assert_eq!(s[0].name, "oMLX");
+        assert_eq!(s[0].address, "localhost:8000");
+        assert_eq!(s[1].name, "LM Studio");
+    }
+
+    /// Answers every request with `body` until the process ends; returns the base URL.
+    fn stub(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 2048];
+                let _ = stream.read(&mut buf);
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        format!("http://127.0.0.1:{port}/v1")
+    }
+
+    // LM Studio's listing: chat, vision and embedding models with a type.
+    const LM_STUDIO: &str = r#"{"data":[
+        {"id":"qwen3-vl-8b-instruct","type":"vlm","state":"loaded"},
+        {"id":"text-embedding-qwen3-embedding-0.6b","type":"embeddings","state":"not-loaded"}]}"#;
+
+    #[test]
+    fn models_are_split_by_kind() {
+        let url = stub(LM_STUDIO);
+        let chat: Vec<_> = chat_models(url.clone(), String::new())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(chat, ["qwen3-vl-8b-instruct"]);
+        let embed: Vec<_> = embedding_models(url, String::new())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(embed, ["text-embedding-qwen3-embedding-0.6b"]);
+    }
+
+    #[test]
+    fn a_dead_address_says_nothing_answers() {
+        // Bind, note the port, drop: nothing listens there any more.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let err = chat_models(format!("http://127.0.0.1:{port}/v1"), String::new()).unwrap_err();
+        assert!(err.contains("Nothing answers"), "{err}");
+    }
 }
