@@ -81,6 +81,10 @@ fn commands() -> Vec<Command> {
             .menu(MenuName::View)
             .section(0)
             .disabled(),
+        Command::toggle("view.hide_empty_properties", "Hide Empty Properties")
+            .menu(MenuName::View)
+            .section(1)
+            .unchecked(),
     ]
     .into_iter()
     .chain(image_commands())

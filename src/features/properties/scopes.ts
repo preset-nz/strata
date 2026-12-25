@@ -11,6 +11,8 @@ import type { BatchSummary } from "@/features/library/api"
 type ImageSelection = { kind: "image"; id: string }
 type BatchSelection = { kind: "batch"; id: string }
 
+// `editable` marks a field that draws its own control: it stays in the pane
+// when empty under View > Hide Empty Properties (hide-empty.ts).
 const IMAGE_SCHEMA: PropertySchema = {
   version: 1,
   groups: [
@@ -148,12 +150,14 @@ const IMAGE_SCHEMA: PropertySchema = {
           id: "describeText",
           label: "Description",
           path: "describeText",
+          editable: true,
         },
         {
           kind: "describe-tags",
           id: "describeTags",
           label: "Tags",
           path: "describeTags",
+          editable: true,
         },
       ],
     },
