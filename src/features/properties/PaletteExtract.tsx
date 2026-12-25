@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
+import { useThumbRevision } from "@/lib/thumb"
 
 import { cn } from "@/lib/utils"
 import { VGA16_LABEL, type Vga16Bucket } from "@/lib/vga16"
@@ -29,7 +30,8 @@ function lchText([l, c, h]: [number, number, number]): string {
 export function PaletteExtract({ imageId }: { imageId: string }) {
   // Nothing runs until a k is picked: the panel shows every group open.
   const [k, setK] = useState<K | null>(null)
-  const key = k === null ? null : `${imageId}:${k}`
+  const revision = useThumbRevision()
+  const key = k === null ? null : `${imageId}:${k}:${revision}`
   const [result, setResult] = useState<{
     key: string | null
     swatches: Swatch[] | null

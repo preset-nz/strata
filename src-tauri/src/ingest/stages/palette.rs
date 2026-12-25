@@ -7,6 +7,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use crate::db::Db;
+use crate::ingest::picture;
 use crate::palette::colour::{lab_chroma, lab_hue_deg, lab_to_srgb, srgb_to_lab, Lab, Srgb};
 use crate::palette::kmeans::kmeans;
 use crate::palette::vga16;
@@ -34,8 +35,11 @@ pub fn run(store: &StoreRoot, target: &Path, hash: &str, image_id: &str, db: &Db
     } else {
         target.to_path_buf()
     };
-    let img =
-        image::open(&source_for_decode)?.resize(RESAMPLE_SIZE, RESAMPLE_SIZE, FilterType::Triangle);
+    let img = picture::open(&source_for_decode)?.resize(
+        RESAMPLE_SIZE,
+        RESAMPLE_SIZE,
+        FilterType::Triangle,
+    );
     let rgb = img.to_rgb8();
 
     let pixels: Vec<Lab> = rgb

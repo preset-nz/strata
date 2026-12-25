@@ -1970,10 +1970,8 @@ pub fn run() {
             let retention_days = prefs.get_int(preferences::RETENTION_DAYS).unwrap_or(30);
             purge_expired_on_start(db.clone(), store.clone(), retention_days);
 
-            let palette_handle = app.handle().clone();
-            let palette_db = db.clone();
-            let palette_store = store.clone();
-            palette::backfill::schedule(palette_handle, palette_db, palette_store);
+            // Then the palettes: they are read from the thumbnails.
+            ingest::remake::schedule(app.handle().clone(), db.clone(), store.clone());
 
             let metadata_handle = app.handle().clone();
             let metadata_db = db.clone();
@@ -2184,7 +2182,7 @@ mod catalog_round_trip {
 
         let png = dir.join("mist.png");
         image::RgbImage::new(4, 2).save(&png).unwrap();
-        ingest::orientation::run(db, IMAGE, &png, None).unwrap();
+        ingest::orientation::run(db, IMAGE, &png).unwrap();
     }
 
     fn list(

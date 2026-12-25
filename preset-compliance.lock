@@ -11,11 +11,11 @@ sha256 = "35d0bd332ddbb325a26e51117ed33a107b4b70b0e4bead3179bb01b7605e299e"
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "2b037985bc7b1302126d8ced0d79662f615822d93d4e939f2590f8ec0d184aec"
+sha256 = "418a832c77ec8b58986f86b9b2bcbd0b1172424ef931ccb17701c0c5ed467f5f"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "38631f39f137c04f7cbbc9c57bbed43ddd2056bed82318b01333ebe7341a6612"
+sha256 = "db9cff360e2bfb089b7d239d4545fb44003e50979942b0f55810b1c0b0868342"
 
 [[packages]]
 ecosystem = "cargo"
@@ -215,6 +215,14 @@ name = "bit-vec"
 version = "0.10.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "bit_field"
+version = "0.10.4"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -501,6 +509,22 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "crossbeam-channel"
 version = "0.5.17"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "crossbeam-epoch"
+version = "0.9.21"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -807,6 +831,14 @@ name = "event-listener-strategy"
 version = "0.5.4"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "exr"
+version = "1.74.3"
+source = "registry"
+declared = "BSD-3-Clause"
 scope = "shipped"
 
 [[packages]]
@@ -1635,6 +1667,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "lebe"
+version = "0.5.3"
+source = "registry"
+declared = "BSD-3-Clause"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "libappindicator"
 version = "0.10.0"
 source = "registry"
@@ -1800,6 +1840,22 @@ version = "0.22.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "multiversion"
+version = "0.8.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "multiversion-macros"
+version = "0.8.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2275,6 +2331,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "preset-image"
+version = "0.1.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "preset-preferences"
 version = "0.2.0"
 source = "registry"
@@ -2359,6 +2423,14 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry"
 declared = "MIT OR Apache-2.0 OR Zlib"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "rayon-core"
+version = "1.13.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -2872,6 +2944,14 @@ version = "0.1.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "target-features"
+version = "0.1.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -4037,6 +4117,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "zune-core"
 version = "0.5.4"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR Zlib"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zune-inflate"
+version = "0.2.56"
 source = "registry"
 declared = "MIT OR Apache-2.0 OR Zlib"
 scope = "shipped"

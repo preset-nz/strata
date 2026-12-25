@@ -229,3 +229,39 @@ fn backfill_resumes_and_does_not_loop_on_bad_files() {
     assert_eq!(read_back(&db, "missing").0, hashed);
     assert_eq!(run(), None, "nothing left");
 }
+
+/// What is in the catalog already must keep matching what is imported from
+/// now on, so these never change without a new `STAGE_VERSION`. The pictures
+/// are `preset-image`'s, drawn by its `make_pictures.py`.
+#[test]
+fn hashes_of_fixed_pictures_are_pinned() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pictures");
+    for (name, pinned) in [
+        (
+            "p3.jpg",
+            "c33301b589b24653487a9dfc38ecde802d3597c5ab628f8fa98273fa11f1d31a",
+        ),
+        (
+            "orient-6.jpg",
+            "ba11c1f12f7756a4d970e0821d4d62a7e02da94f6d2dbbf512be98f4a4f5ab82",
+        ),
+        (
+            "cmyk.jpg",
+            "20530e2103872dd78ce2bd39d561f43e296debad5e6b988de1bbd011af7def96",
+        ),
+        (
+            "gama.png",
+            "d354c350b47da99d2ad92e89ba4973ec2747c9fc017eac40fbb43c3459626106",
+        ),
+        (
+            "iccp.png",
+            "d354c350b47da99d2ad92e89ba4973ec2747c9fc017eac40fbb43c3459626106",
+        ),
+        (
+            "rgb16.png",
+            "55f5dd1233c51b0256775ea47d868c9c2636bc5c4126e58ff9aec8948e0cd5a9",
+        ),
+    ] {
+        assert_eq!(hash_of(&dir.join(name)), pinned, "{name}");
+    }
+}
