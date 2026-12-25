@@ -1,41 +1,24 @@
 use std::fs::File;
-use std::io::BufWriter;
-use std::path::Path;
+use std::io::{BufWriter, Write};
 
 use anyhow::{anyhow, Result};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::metadata::Orientation;
-use image::{ColorType, DynamicImage, GenericImageView, ImageDecoder, ImageReader};
+use image::{ColorType, DynamicImage, GenericImageView};
 
 use crate::store::StoreRoot;
 
 const SIZES: [u32; 3] = [256, 512, 1024];
 const JPEG_QUALITY: u8 = 85;
 
-/// The picture as it is meant to be seen, with its EXIF turn applied. A turn that can't be
-/// read counts as none.
-pub fn open_upright(path: &Path) -> Result<DynamicImage> {
-    let mut decoder = ImageReader::open(path)?
-        .with_guessed_format()?
-        .into_decoder()?;
-    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut img = DynamicImage::from_decoder(decoder)?;
-    img.apply_orientation(turn);
-    Ok(img)
-}
-
-/// The thumbnails of an already decoded, upright picture.
+/// The thumbnails of an already decoded picture, as `picture::open` gives it.
+/// Thumbnails already there are replaced.
 pub fn write(store: &StoreRoot, img: &DynamicImage, hash_hex: &str) -> Result<()> {
     let (w, h) = img.dimensions();
     let longest = w.max(h);
 
     for size in SIZES {
         let target = store.thumb_path(hash_hex, size);
-        if target.exists() {
-            continue;
-        }
-
         let resized = if longest <= size {
             img.clone()
         } else {
@@ -44,12 +27,16 @@ pub fn write(store: &StoreRoot, img: &DynamicImage, hash_hex: &str) -> Result<()
         let rgb = resized.to_rgb8();
         let (rw, rh) = rgb.dimensions();
 
-        let file = File::create(&target)?;
-        let mut writer = BufWriter::new(file);
+        // Written beside it and renamed, so a thumbnail being replaced is
+        // whole at every moment.
+        let part = target.with_extension("jpg.part");
+        let mut writer = BufWriter::new(File::create(&part)?);
         let mut encoder = JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY);
         encoder
             .encode(rgb.as_raw(), rw, rh, ColorType::Rgb8.into())
             .map_err(|e| anyhow!("jpeg encode failed: {e}"))?;
+        writer.flush()?;
+        std::fs::rename(&part, &target)?;
     }
 
     Ok(())
@@ -58,7 +45,9 @@ pub fn write(store: &StoreRoot, img: &DynamicImage, hash_hex: &str) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ingest::picture;
     use image::{ImageEncoder, Rgb, RgbImage};
+    use std::path::Path;
 
     /// A 40x20 JPEG, red on the left and blue on the right, tagged "turn 90 degrees
     /// clockwise to show" (EXIF orientation 6).
@@ -92,7 +81,7 @@ mod tests {
         let hash = "abcdef";
         std::fs::create_dir_all(store.thumb_path(hash, 256).parent().unwrap()).unwrap();
 
-        write(&store, &open_upright(&source).unwrap(), hash).unwrap();
+        write(&store, &picture::open(&source).unwrap(), hash).unwrap();
 
         let thumb = image::open(store.thumb_path(hash, 256)).unwrap().to_rgb8();
         assert_eq!(thumb.dimensions(), (20, 40));

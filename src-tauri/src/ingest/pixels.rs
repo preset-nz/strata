@@ -18,7 +18,8 @@ use tauri::{AppHandle, Emitter};
 
 use crate::db::Db;
 use crate::ingest::metadata::backfill::BackfillProgress;
-use crate::ingest::thumb::{self, open_upright};
+use crate::ingest::picture::{self, open_upright};
+use crate::ingest::{remake, thumb};
 use crate::store::StoreRoot;
 
 /// Stored on every image that has been decoded, so a change to what is hashed
@@ -87,8 +88,8 @@ fn record(db: &Db, image_id: &str, pixel_hash: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Import's one decode of a stored picture: its pixel hash is recorded and its
-/// thumbnails are written from it. An error means no thumbnails.
+/// What import takes from a stored picture's pixels: its pixel hash is recorded
+/// and its thumbnails are written. An error means no thumbnails.
 pub fn hash_and_thumbnail(
     db: &Db,
     store: &StoreRoot,
@@ -101,7 +102,10 @@ pub fn hash_and_thumbnail(
     if let Err(e) = record(db, image_id, pixel_hash.as_deref()) {
         eprintln!("pixel hash for {image_id} not recorded: {e:?}");
     }
-    thumb::write(store, &img?, content_hash)
+    // One decoded picture in memory at a time.
+    drop(img);
+    thumb::write(store, &picture::open(stored_path)?, content_hash)?;
+    remake::record(db, image_id)
 }
 
 /// Hashes the images that haven't been read, in the background.

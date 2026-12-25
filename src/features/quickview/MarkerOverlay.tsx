@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 
+import { useThumbRevision } from "@/lib/thumb"
 import { VGA16_LABEL, type Vga16Bucket } from "@/lib/vga16"
 
 type Marker = {
@@ -28,7 +29,8 @@ export function MarkerOverlay({
   imageId: string
   count: number
 }) {
-  const key = `${imageId}:${count}`
+  const revision = useThumbRevision()
+  const key = `${imageId}:${count}:${revision}`
   const [result, setResult] = useState<{
     key: string
     markers: Marker[]

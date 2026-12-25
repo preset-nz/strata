@@ -91,6 +91,7 @@ import { TrashSheet } from "./features/trash/TrashSheet"
 import { isTypingTarget } from "./lib/keyboard"
 import { ORIENTATIONS, type Orientation } from "./lib/orientation"
 import { isOverlayOpen } from "./lib/overlay"
+import { thumbnailsRemade } from "./lib/thumb"
 import { VGA16_BUCKETS, type Vga16Bucket } from "./lib/vga16"
 import {
   quickLookTarget,
@@ -417,6 +418,13 @@ function AppShell() {
       offs.push(
         await listen("palette://backfill-done", () => {
           void refreshCounts()
+        })
+      )
+      offs.push(
+        await listen("thumbnails://remade", () => {
+          thumbnailsRemade()
+          void refreshCounts()
+          void queryClient.invalidateQueries({ queryKey: ["image-details"] })
         })
       )
       offs.push(
