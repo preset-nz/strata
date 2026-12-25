@@ -49,3 +49,16 @@ describe("typing targets keep their Space", () => {
     expect(isTypingTarget(el("BUTTON"))).toBe(false)
   })
 })
+
+describe("an EXR channel", () => {
+  it("shows until the picture or another image is opened", () => {
+    const { open, close } = useQuickview.getState()
+    open("a", "mask")
+    expect(useQuickview.getState().channel).toBe("mask")
+    open("a")
+    expect(useQuickview.getState().channel).toBeNull()
+    open("a", "depth")
+    close()
+    expect(useQuickview.getState().channel).toBeNull()
+  })
+})

@@ -62,7 +62,7 @@ fn ingest_options(prefs: &Preferences) -> IngestOptions {
             .unwrap_or_else(|| (num_cpus::get() / 2).max(1)),
         extension_allow_list: prefs
             .get_list(preferences::EXTENSION_ALLOW_LIST)
-            .unwrap_or_else(|| vec!["jpg".into(), "jpeg".into(), "png".into()]),
+            .unwrap_or_else(|| vec!["jpg".into(), "jpeg".into(), "png".into(), "exr".into()]),
         keep_source_files: prefs
             .get_bool(preferences::KEEP_SOURCE_FILES)
             .unwrap_or(true),
@@ -1880,6 +1880,45 @@ async fn palette_markers(
         .map_err(|e| e.to_string())
 }
 
+/// The channels of an EXR, for the properties; empty for anything else.
+#[tauri::command]
+async fn exr_channels(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<ingest::exr::Channels, String> {
+    let file = library_file(&state, &id)?;
+    tokio::task::spawn_blocking(move || ingest::exr::channels(&file))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// One channel of an EXR as a PNG, for Quickview.
+#[tauri::command]
+async fn exr_channel(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+) -> Result<tauri::ipc::Response, String> {
+    let file = library_file(&state, &id)?;
+    tokio::task::spawn_blocking(move || ingest::exr::channel_png(&file, &name))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+fn library_file(state: &AppState, id: &str) -> Result<PathBuf, String> {
+    let conn = state.db.0.lock().unwrap();
+    let store_path: String = conn
+        .query_row(
+            "SELECT store_path FROM images WHERE id = ?",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(state.store.root().join(store_path))
+}
+
 /// The 1024 px thumbnail Quickview shows, or the original if it's missing.
 fn display_source(state: &AppState, id: &str) -> Result<PathBuf, String> {
     let (hash, store_path): (String, String) = {
@@ -1967,6 +2006,8 @@ pub fn run() {
             // saved, and loading prefers the file over the schema default,
             // read-only or not. Restate where the library is now.
             preferences::restate_catalog_paths(&prefs, store.root(), &db_path);
+            let prefs_file = preset_preferences::tauri::default_path(app.handle())?;
+            preferences::add_exr_once(&prefs, &prefs_file.with_file_name("exr-added"));
             let retention_days = prefs.get_int(preferences::RETENTION_DAYS).unwrap_or(30);
             purge_expired_on_start(db.clone(), store.clone(), retention_days);
 
@@ -2072,6 +2113,8 @@ pub fn run() {
             restore_image,
             purge_image,
             extract_palette,
+            exr_channels,
+            exr_channel,
             set_favourite,
             set_colour_label,
             list_label_counts,

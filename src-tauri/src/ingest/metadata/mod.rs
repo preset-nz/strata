@@ -20,9 +20,20 @@ pub struct Extracted {
 
 pub fn extract(path: &Path) -> Extracted {
     Extracted {
-        exif: exif::read(path),
+        exif: exif::read(path).or_else(|| exr_size(path)),
         iptc: iptc::read(path).ok().flatten(),
     }
+}
+
+/// An EXR has no EXIF; its header still says how large it is.
+fn exr_size(path: &Path) -> Option<exif::ExifData> {
+    path.extension().filter(|e| e.eq_ignore_ascii_case("exr"))?;
+    let info = preset_image::info(&std::fs::read(path).ok()?).ok()?;
+    Some(exif::ExifData {
+        pixel_width: Some(info.width as i32),
+        pixel_height: Some(info.height as i32),
+        ..Default::default()
+    })
 }
 
 pub fn date_time_original(extracted: &Extracted) -> Option<DateTime<Utc>> {

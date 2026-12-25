@@ -4,14 +4,17 @@ import { type Selection, selectedImageIds } from "./selection"
 interface QuickviewStore {
   /** The image Quickview shows, or null while it is closed. */
   openId: string | null
-  open: (id: string) => void
+  /** The EXR channel shown in place of its picture, or null. */
+  channel: string | null
+  open: (id: string, channel?: string) => void
   close: () => void
 }
 
 export const useQuickview = create<QuickviewStore>()((set) => ({
   openId: null,
-  open: (id) => set({ openId: id }),
-  close: () => set({ openId: null }),
+  channel: null,
+  open: (id, channel) => set({ openId: id, channel: channel ?? null }),
+  close: () => set({ openId: null, channel: null }),
 }))
 
 /**

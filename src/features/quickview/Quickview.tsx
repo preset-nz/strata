@@ -1,8 +1,10 @@
 import { Crosshair } from "@phosphor-icons/react"
 import { QuickView } from "@preset.nz/ux-kit"
+import { ChannelView } from "@/features/channels/ChannelView"
 import { registerOverlay } from "@/lib/overlay"
 import { thumbUrl, useThumbRevision } from "@/lib/thumb"
 import { cn } from "@/lib/utils"
+import { useQuickview } from "@/stores/quickview"
 import { MarkerOverlay } from "./MarkerOverlay"
 import {
   MARKER_COUNTS,
@@ -31,6 +33,7 @@ type Props = {
 export function Quickview({ items, index, onClose, onIndexChange }: Props) {
   const markers = usePaletteMarkers()
   const revision = useThumbRevision()
+  const { channel, open } = useQuickview()
   return (
     <QuickView
       items={items}
@@ -38,44 +41,55 @@ export function Quickview({ items, index, onClose, onIndexChange }: Props) {
       onClose={onClose}
       onIndexChange={onIndexChange}
       onOverlay={registerOverlay}
-      title={(item) => item.filename}
+      title={(item) =>
+        channel ? `${item.filename}: ${channel}` : item.filename
+      }
       tools={
-        <>
-          <button
-            type="button"
-            aria-pressed={markers.on}
-            onClick={paletteMarkers.toggle}
-            title="Palette markers  ⇧⌘M"
-            className={cn(
-              "inline-flex h-7 items-center gap-1 rounded-sm px-1.5 text-xs",
-              markers.on
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            )}
-          >
-            <Crosshair weight="bold" />
-          </button>
-          {markers.on &&
-            MARKER_COUNTS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={markers.count === n}
-                onClick={() => paletteMarkers.setCount(n)}
-                className={cn(
-                  "h-7 rounded-sm px-1.5 text-xs tabular-nums",
-                  markers.count === n
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted"
-                )}
-              >
-                {n}
-              </button>
-            ))}
-        </>
+        channel ? null : (
+          <>
+            <button
+              type="button"
+              aria-pressed={markers.on}
+              onClick={paletteMarkers.toggle}
+              title="Palette markers  ⇧⌘M"
+              className={cn(
+                "inline-flex h-7 items-center gap-1 rounded-sm px-1.5 text-xs",
+                markers.on
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <Crosshair weight="bold" />
+            </button>
+            {markers.on &&
+              MARKER_COUNTS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={markers.count === n}
+                  onClick={() => paletteMarkers.setCount(n)}
+                  className={cn(
+                    "h-7 rounded-sm px-1.5 text-xs tabular-nums",
+                    markers.count === n
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+          </>
+        )
       }
       renderItem={(item) =>
-        item.status === "ready" ? (
+        channel ? (
+          <ChannelView
+            key={`${item.key}/${channel}`}
+            id={item.key}
+            name={channel}
+            onBack={() => open(item.key)}
+          />
+        ) : item.status === "ready" ? (
           // The wrapper shrinks to the image, so markers placed in fractions
           // of it land on the picture, not on letterbox space.
           <div className="relative max-h-full max-w-full">
