@@ -99,8 +99,15 @@ export type CountQuery = {
   inReview?: boolean
 }
 
-export function deleteImages(ids: string[]): Promise<number> {
-  return invoke<number>("delete_image", { ids })
+/** Moves images to the Trash; one undo step. Resolves with its number, or
+ * null when none moved. */
+export function deleteImages(ids: string[]): Promise<number | null> {
+  return invoke<number | null>("delete_image", { ids })
+}
+
+/** The snackbar's Undo for that step, wherever it is in Edit › Undo. */
+export function undoTrash(ids: string[], step: number): Promise<void> {
+  return invoke("trash_undo", { ids, step })
 }
 
 export function restoreImages(ids: string[]): Promise<number> {

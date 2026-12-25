@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
+import { undoTrash } from "@/features/library/api"
 
 /** One fact about both images: the older one's and the waiting one's. */
 export type Pair<T> = { other: T; this: T }
@@ -39,5 +40,5 @@ export function keepBoth(id: string): Promise<string[]> {
 export async function trashDuplicate(id: string): Promise<() => unknown> {
   const step = await invoke<number | null>("duplicate_trash", { id })
   if (step === null) throw new Error("it is no longer waiting for review")
-  return () => invoke("duplicate_trash_undo", { id, step })
+  return () => undoTrash([id], step)
 }
