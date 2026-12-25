@@ -327,12 +327,17 @@ fn process_one(
         Some(image_id.clone()),
         None,
     );
-    let thumb_status = match crate::ingest::thumb::generate(&store, &stored.target_path, &hash_hex)
-    {
+    let thumb_status = match crate::ingest::pixels::hash_and_thumbnail(
+        &db,
+        &store,
+        &image_id,
+        &stored.target_path,
+        &hash_hex,
+    ) {
         Ok(()) => "ready",
         Err(e) => {
             eprintln!(
-                "thumb::generate failed for {}: {e:?}",
+                "thumbnails failed for {}: {e:?}",
                 stored.target_path.display()
             );
             "missing"

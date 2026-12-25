@@ -175,7 +175,8 @@ impl Rig {
         assert!(source.exists(), "no photo at {}", source.display());
         let hash = ingest::hash::hash_file(&source).unwrap();
         std::fs::create_dir_all(self.store.target_dir(&hash)).unwrap();
-        ingest::thumb::generate(&self.store, &source, &hash).unwrap();
+        let picture = ingest::thumb::open_upright(&source).unwrap();
+        ingest::thumb::write(&self.store, &picture, &hash).unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         let conn = self.db.0.lock().unwrap();
         conn.execute(

@@ -422,6 +422,19 @@ const MIGRATIONS: &[(i64, &str)] = &[
     CREATE INDEX idx_description_vec_model ON description_vec(model_id);
     "#,
     ),
+    // v13 — Pixel duplicates (`ingest/pixels.rs`, `duplicates.rs`).
+    // `pixel_hash` is the hash of the decoded picture, `pixel_checked` the
+    // stage version that last decoded the file (set without a hash when it
+    // couldn't), `pixel_kept_at` when the person said "keep both".
+    (
+        13,
+        r#"
+    ALTER TABLE images ADD COLUMN pixel_hash TEXT;
+    ALTER TABLE images ADD COLUMN pixel_checked TEXT;
+    ALTER TABLE images ADD COLUMN pixel_kept_at TEXT;
+    CREATE INDEX idx_images_pixel_hash ON images(pixel_hash);
+    "#,
+    ),
 ];
 
 /// Work a migration's SQL can't do, run in its transaction after the SQL.
@@ -607,6 +620,33 @@ mod tests {
             )
             .unwrap();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn migration_13_only_adds_to_a_catalog_the_previous_version_made() {
+        let conn = catalog_at_11();
+        let (sql, run) = (MIGRATIONS[11].1, AFTER[1].1);
+        conn.execute_batch(sql).unwrap();
+        run(&conn).unwrap();
+        conn.execute("INSERT INTO schema_version VALUES (12, 'then')", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO images (id, content_hash, store_path, original_filename, original_path, byte_size, mime, imported_at, ingest_batch_id)
+             VALUES ('a', 'h', 'p', 'a.png', '/in', 10, 'image/png', 'then', 'b')",
+            [],
+        )
+        .unwrap();
+
+        apply_migrations(&conn).unwrap();
+
+        let row: (String, Option<String>, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT original_filename, pixel_hash, pixel_checked, pixel_kept_at FROM images",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("a.png".into(), None, None, None));
     }
 
     #[test]

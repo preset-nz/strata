@@ -2,6 +2,7 @@ mod collection;
 mod curation;
 mod db;
 mod describe;
+mod duplicates;
 mod history;
 mod ingest;
 mod library;
@@ -816,6 +817,7 @@ async fn list_images(
     only_deleted: Option<bool>,
     query: Option<String>,
     settled: Option<bool>,
+    in_review: Option<bool>,
 ) -> Result<Vec<ImportedRow>, String> {
     let limit = limit.clamp(1, 1000);
     let offset = offset.max(0);
@@ -848,6 +850,7 @@ async fn list_images(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let where_sql = duplicates::filter(where_sql, in_review.unwrap_or(false));
     let hits = ranked_hits(
         &state,
         query.as_deref(),
@@ -1135,6 +1138,7 @@ async fn library_count(
     only_deleted: Option<bool>,
     query: Option<String>,
     settled: Option<bool>,
+    in_review: Option<bool>,
 ) -> Result<i64, String> {
     let filter_buckets = buckets
         .as_ref()
@@ -1163,6 +1167,7 @@ async fn library_count(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let where_sql = duplicates::filter(where_sql, in_review.unwrap_or(false));
     let hits = ranked_hits(
         &state,
         query.as_deref(),
@@ -1258,6 +1263,36 @@ fn list_batches(state: State<'_, AppState>) -> Result<Vec<BatchSummary>, String>
         .filter_map(Result::ok)
         .collect();
     Ok(rows)
+}
+
+/// How many images wait to be reviewed as pixel duplicates.
+#[tauri::command]
+fn duplicate_count(state: State<'_, AppState>) -> Result<i64, String> {
+    let conn = state.db.0.lock().unwrap();
+    duplicates::count(&conn).map_err(|e| e.to_string())
+}
+
+/// What an image waiting for review duplicates, and what differs; `None` when
+/// it isn't waiting.
+#[tauri::command]
+fn duplicate_review(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<duplicates::Review>, String> {
+    let conn = state.db.0.lock().unwrap();
+    duplicates::review(&conn, &id).map_err(|e| e.to_string())
+}
+
+/// Sets or clears "keep both" on images that have a pixel hash. Returns the
+/// ids it changed, which are what an undo step sets back.
+#[tauri::command]
+fn duplicate_keep_both(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    keep: bool,
+) -> Result<Vec<String>, String> {
+    let conn = state.db.0.lock().unwrap();
+    duplicates::set_keep_both(&conn, &ids, keep).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1872,6 +1907,7 @@ pub fn run() {
             ingest::metadata::backfill::schedule(metadata_handle, metadata_db, metadata_store);
 
             ingest::orientation::schedule(app.handle().clone(), db.clone(), store.clone());
+            ingest::pixels::schedule(app.handle().clone(), db.clone(), store.clone());
             ingest::provenance::backfill::schedule(app.handle().clone(), db.clone(), store.clone());
             {
                 let db = db.clone();
@@ -1955,6 +1991,9 @@ pub fn run() {
             get_image_details,
             image_paths,
             get_batch,
+            duplicate_count,
+            duplicate_review,
+            duplicate_keep_both,
             delete_image,
             restore_image,
             purge_image,
