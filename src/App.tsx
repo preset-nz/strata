@@ -72,6 +72,7 @@ import {
 import { LibrarySheet } from "./features/library/LibrarySheet"
 import { createSearchTiming } from "./features/library/search-timing"
 import { useMoveToTrash } from "./features/library/use-move-to-trash"
+import { copyPaths } from "./features/paths/copy-paths"
 import { NewProjectDialog } from "./features/projects/NewProjectDialog"
 import { ProjectList } from "./features/projects/ProjectList"
 import { useProjects } from "./features/projects/use-projects"
@@ -609,6 +610,15 @@ function AppShell() {
         enabled: canPause(describeProgress.state),
         pressed: describeProgress.state === "paused",
         run: () => void togglePause(describeProgress),
+      },
+      // Chorded, so it stays on while a text field has focus.
+      "image.copy_path": {
+        enabled: selectedImages.length > 0,
+        run: () => void copyPaths(selectedImages, "library"),
+      },
+      "image.copy_source_path": {
+        enabled: selectedImages.length > 0,
+        run: () => void copyPaths(selectedImages, "source"),
       },
       "file.new_project": { run: proj.startCreating },
       "image.new_collection": {

@@ -6,16 +6,16 @@ version = 1
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "93496aef0ff21734102f7f4294a50a677d93ec378ecf97a917ddfd55761c2617"
+sha256 = "35d0bd332ddbb325a26e51117ed33a107b4b70b0e4bead3179bb01b7605e299e"
 
 [[inputs]]
 path = "src-tauri/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "ef0342c2faa8da8d9514e9b9e5c5fedba56983ecfd001f726f6d630066c6e70e"
+sha256 = "2b037985bc7b1302126d8ced0d79662f615822d93d4e939f2590f8ec0d184aec"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "e7f2d8c51c7d195f5f4233d00e7f377d9b1b7d5063e398f30d3845cc78b687ea"
+sha256 = "38631f39f137c04f7cbbc9c57bbed43ddd2056bed82318b01333ebe7341a6612"
 
 [[packages]]
 ecosystem = "cargo"
@@ -61,6 +61,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "anyhow"
 version = "1.0.105"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "arboard"
+version = "3.7.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -403,6 +411,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "clipboard-win"
+version = "5.5.1"
+source = "registry"
+declared = "BSL-1.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "combine"
 version = "4.6.10"
 source = "registry"
@@ -495,6 +511,14 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry"
 declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "crunchy"
+version = "0.2.4"
+source = "registry"
+declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -651,6 +675,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "downcast-rs"
+version = "1.2.1"
+source = "registry"
+declared = "MIT/Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "dpi"
 version = "0.1.2"
 source = "registry"
@@ -755,6 +787,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "error-code"
+version = "3.4.0"
+source = "registry"
+declared = "BSL-1.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "event-listener"
 version = "5.4.2"
 source = "registry"
@@ -795,6 +835,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "fax"
+version = "0.2.7"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "fdeflate"
 version = "0.3.7"
 source = "registry"
@@ -819,6 +867,14 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "fixedbitset"
+version = "0.5.9"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "flate2"
 version = "1.1.11"
 source = "registry"
@@ -831,6 +887,14 @@ name = "fnv"
 version = "1.0.7"
 source = "registry"
 declared = "Apache-2.0 / MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "foldhash"
+version = "0.1.5"
+source = "registry"
+declared = "Zlib"
 scope = "shipped"
 
 [[packages]]
@@ -1003,6 +1067,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "gethostname"
+version = "1.1.0"
+source = "registry"
+declared = "Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "getrandom"
 version = "0.3.4"
 source = "registry"
@@ -1099,8 +1171,24 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "half"
+version = "2.7.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "hashbrown"
 version = "0.12.3"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "hashbrown"
+version = "0.15.5"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1755,6 +1843,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "nom"
+version = "8.0.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "num-conv"
 version = "0.2.2"
 source = "registry"
@@ -1971,6 +2067,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "os_pipe"
+version = "1.2.4"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "pango"
 version = "0.22.9"
 source = "registry"
@@ -2013,6 +2117,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "percent-encoding"
 version = "2.3.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "petgraph"
+version = "0.8.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2192,6 +2304,22 @@ version = "0.2.1"
 source = "registry"
 declared = "BSD-3-Clause OR Apache-2.0"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "quick-error"
+version = "2.0.1"
+source = "registry"
+declared = "MIT/Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "quick-xml"
+version = "0.41.0"
+source = "registry"
+declared = "MIT"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2795,6 +2923,14 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "tauri-plugin-clipboard-manager"
+version = "2.5.0"
+source = "registry"
+declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "tauri-plugin-dialog"
 version = "2.9.0"
 source = "registry"
@@ -2904,6 +3040,14 @@ version = "2.0.21"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "tiff"
+version = "0.11.3"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3079,6 +3223,14 @@ name = "tray-icon"
 version = "0.27.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "tree_magic_mini"
+version = "3.2.2"
+source = "registry"
+declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -3331,6 +3483,54 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "wayland-backend"
+version = "0.3.17"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wayland-client"
+version = "0.31.15"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wayland-protocols"
+version = "0.32.13"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wayland-protocols-wlr"
+version = "0.3.12"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wayland-scanner"
+version = "0.31.11"
+source = "registry"
+declared = "MIT"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wayland-sys"
+version = "0.31.11"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "web-sys"
 version = "0.3.107"
 source = "registry"
@@ -3391,6 +3591,14 @@ name = "webview2-com-sys"
 version = "0.39.1"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "weezl"
+version = "0.1.12"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -3651,6 +3859,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "wl-clipboard-rs"
+version = "0.9.5"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "writeable"
 version = "0.6.4"
 source = "registry"
@@ -3679,6 +3895,22 @@ name = "x11-dl"
 version = "2.21.0"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "x11rb"
+version = "0.13.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "x11rb-protocol"
+version = "0.13.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -3728,6 +3960,22 @@ version = "1.4.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zerocopy"
+version = "0.8.66"
+source = "registry"
+declared = "BSD-2-Clause OR Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zerocopy-derive"
+version = "0.8.66"
+source = "registry"
+declared = "BSD-2-Clause OR Apache-2.0 OR MIT"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -4504,6 +4752,14 @@ version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@tauri-apps/plugin-clipboard-manager"
+version = "2.5.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"

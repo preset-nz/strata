@@ -1,3 +1,19 @@
 # preset-compliance: https://github.com/preset-nz/compliance
 [licences]
 extends = "permissive@2"
+
+# Both come with tauri-plugin-clipboard-manager (through arboard) and are only
+# compiled on Windows.
+[[licences.exceptions]]
+name = "clipboard-win"
+ecosystem = "cargo"
+reason = "BSL-1.0 is permissive: free to use and ship, and compiled binaries need not carry the notice. Windows only, through tauri-plugin-clipboard-manager"
+date = "2026-12-25"
+by = "Georg"
+
+[[licences.exceptions]]
+name = "error-code"
+ecosystem = "cargo"
+reason = "BSL-1.0 is permissive: free to use and ship, and compiled binaries need not carry the notice. Windows only, through clipboard-win"
+date = "2026-12-25"
+by = "Georg"

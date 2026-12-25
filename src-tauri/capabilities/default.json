@@ -8,6 +8,7 @@
     "opener:default",
     "dialog:default",
     "fs:default",
+    "clipboard-manager:allow-write-text",
     "core:event:default",
     "core:webview:allow-internal-toggle-devtools"
   ]

@@ -19,6 +19,10 @@ pub const QUICK_LOOK: &str = "view.quick_look";
 pub const DESCRIBE: &str = "image.describe";
 pub const DESCRIBE_PAUSE: &str = "image.describe_pause";
 
+/// Image ▸ Copy Path (the library's copy) and Copy Source Path.
+pub const COPY_PATH: &str = "image.copy_path";
+pub const COPY_SOURCE_PATH: &str = "image.copy_source_path";
+
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
 
 /// Show the Settings window, creating it the first time. Same frontend, told
@@ -141,6 +145,20 @@ fn image_commands() -> Vec<Command> {
             .domain("Image")
             .section(3)
             .unchecked()
+            .disabled(),
+    );
+    // Option+Cmd+C is the Finder's Copy as Pathname.
+    commands.push(
+        Command::item(COPY_PATH, "Copy Path")
+            .accelerator("CmdOrCtrl+Alt+C")
+            .domain("Image")
+            .section(4)
+            .disabled(),
+    );
+    commands.push(
+        Command::item(COPY_SOURCE_PATH, "Copy Source Path")
+            .domain("Image")
+            .section(4)
             .disabled(),
     );
     commands

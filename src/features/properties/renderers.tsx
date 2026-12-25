@@ -89,6 +89,22 @@ const StatusRenderer: FieldRenderer = ({ field, value, view }) => {
   )
 }
 
+// One click selects the whole path, ready for Cmd+C.
+const PathRenderer: FieldRenderer = ({ field, value, view }) => {
+  const path = value as string | null | undefined
+  return (
+    <FieldShell label={field.label ?? field.id} view={view} top>
+      <ReadOnlyText>
+        {path ? (
+          <span className="select-all">{path}</span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </ReadOnlyText>
+    </FieldShell>
+  )
+}
+
 const DATE_FMT = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
   month: "short",
@@ -165,6 +181,7 @@ export function registerStrataRenderers(): void {
   registerFieldRenderer("colour-label", ColourLabelRenderer)
   registerFieldRenderer("status-pill", StatusRenderer)
   registerFieldRenderer("date", DateRenderer)
+  registerFieldRenderer("path", PathRenderer)
   registerFieldRenderer("file-size", FileSizeRenderer)
   registerFieldRenderer("keyword-chips", KeywordsRenderer)
   registerFieldRenderer("describe-source", DescribeSourceRenderer)
