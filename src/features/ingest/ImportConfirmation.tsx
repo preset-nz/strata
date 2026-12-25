@@ -38,7 +38,8 @@ export function ImportConfirmation({ scan, onConfirm, onCancel, busy }: Props) {
   return (
     <div className="border-border rounded-md border p-4">
       <p className="text-sm">
-        <strong className="font-medium">{scan.total}</strong> images found in{" "}
+        <strong className="font-medium">{scan.total}</strong>{" "}
+        {scan.total === 1 ? "image" : "images"} found in{" "}
         <code className="bg-muted rounded-sm px-1 py-0.5 text-xs select-text">
           {scan.root}
         </code>
