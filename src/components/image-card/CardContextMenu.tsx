@@ -17,6 +17,8 @@ export type CardContextMode = "library" | "trash"
 type Props = {
   mode: CardContextMode
   onMoveToTrash?: () => void
+  onCopyPath?: () => void
+  onCopySourcePath?: () => void
   onRestore?: () => void
   onDeletePermanently?: () => void
   groups?: GroupMenu[]
@@ -29,6 +31,8 @@ type Props = {
 export function CardContextMenu({
   mode,
   onMoveToTrash,
+  onCopyPath,
+  onCopySourcePath,
   onRestore,
   onDeletePermanently,
   groups,
@@ -90,6 +94,23 @@ export function CardContextMenu({
               ))}
             {mode === "library" && groups && groups.length > 0 && (
               <ContextMenu.Separator className={separator} />
+            )}
+            {mode === "library" && (
+              <>
+                <ContextMenu.Item
+                  onClick={() => onCopyPath?.()}
+                  className={menuItem}
+                >
+                  Copy Path
+                </ContextMenu.Item>
+                <ContextMenu.Item
+                  onClick={() => onCopySourcePath?.()}
+                  className={menuItem}
+                >
+                  Copy Source Path
+                </ContextMenu.Item>
+                <ContextMenu.Separator className={separator} />
+              </>
             )}
             {mode === "library" && (
               <ContextMenu.Item

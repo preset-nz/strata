@@ -31,10 +31,16 @@ const IMAGE_SCHEMA: PropertySchema = {
           path: "filename",
         },
         {
-          kind: "text",
+          kind: "path",
           id: "originalPath",
           label: "Source path",
           path: "originalPath",
+        },
+        {
+          kind: "path",
+          id: "libraryPath",
+          label: "Library path",
+          path: "libraryPath",
         },
         [
           {
@@ -369,6 +375,7 @@ type ImageValues = {
   shift: string | null
   seedMode: string | null
   originalPath: string | null
+  libraryPath: string | null
   byteSize: number | null
   mime: string | null
   importedAt: string | null
@@ -485,6 +492,7 @@ const imageScope: Scope<ImageSelection, ImageValues> = {
       shift: setting(g?.settings, "shift"),
       seedMode: setting(g?.settings, "seed_mode"),
       originalPath: d?.original_path ?? null,
+      libraryPath: d?.library_path ?? null,
       byteSize: d?.byte_size ?? null,
       mime: d?.mime ?? null,
       importedAt: d?.imported_at ?? null,

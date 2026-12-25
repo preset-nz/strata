@@ -10,6 +10,7 @@ mod live_tests;
 mod menu;
 pub mod naming;
 mod palette;
+mod paths;
 mod preferences;
 mod project;
 pub mod resolver;
@@ -377,6 +378,8 @@ struct ImageDetails {
     content_hash: String,
     original_filename: String,
     original_path: String,
+    /// Absolute path of the library's copy.
+    library_path: String,
     byte_size: i64,
     mime: String,
     imported_at: String,
@@ -902,6 +905,15 @@ fn batch_imported(
 }
 
 #[tauri::command]
+fn image_paths(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<paths::ImagePaths>, String> {
+    let conn = state.db.0.lock().unwrap();
+    paths::image_paths(&conn, &state.store, &ids).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_image_details(
     state: State<'_, AppState>,
     id: String,
@@ -933,6 +945,7 @@ fn get_image_details(
                     content_hash: row.get(1)?,
                     original_filename: row.get(2)?,
                     original_path: row.get(3)?,
+                    library_path: String::new(),
                     byte_size: row.get(4)?,
                     mime: row.get(5)?,
                     imported_at: row.get::<_, chrono::DateTime<chrono::Utc>>(6)?.to_rfc3339(),
@@ -1005,6 +1018,12 @@ fn get_image_details(
                 .filter_map(Result::ok)
                 .collect();
             details.keywords = keywords;
+            details.library_path =
+                paths::image_paths(&conn, &state.store, std::slice::from_ref(&details.id))
+                    .map_err(|e| e.to_string())?
+                    .pop()
+                    .map(|p| p.library)
+                    .unwrap_or_default();
             details.generation = conn
                 .query_row(
                     "SELECT g.producer, pr.text, pr.negative, g.model, g.seed, g.settings \
@@ -1811,6 +1830,7 @@ fn saved_search_delete(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(preset_app_kit::window_state())
@@ -1933,6 +1953,7 @@ pub fn run() {
             list_batches,
             library_count,
             get_image_details,
+            image_paths,
             get_batch,
             delete_image,
             restore_image,

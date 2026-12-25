@@ -61,6 +61,7 @@ export type ImageDetails = {
   generation: GenerationDetails | null
   description: DescriptionDetails | null
   original_path: string
+  library_path: string
   byte_size: number
   mime: string
   imported_at: string

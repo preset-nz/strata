@@ -16,6 +16,7 @@ import type { Vga16Bucket } from "@/lib/vga16"
 import { useQuickview } from "@/stores/quickview"
 import { selectedImageIds, useSelection } from "@/stores/selection"
 import type { ImportedRow } from "../contact-sheet/api"
+import { copyPaths } from "../paths/copy-paths"
 import { listImages, type SortDirection } from "./api"
 import { useMoveToTrash } from "./use-move-to-trash"
 
@@ -344,6 +345,10 @@ export function LibrarySheet({
               if (!selectedIds.includes(it.row.id)) selectImage(it.row.id)
             }}
             onMoveToTrash={() => void moveToTrash(targetsFor(it.row.id))}
+            onCopyPath={() => void copyPaths(targetsFor(it.row.id), "library")}
+            onCopySourcePath={() =>
+              void copyPaths(targetsFor(it.row.id), "source")
+            }
             groups={groupMenus?.(targetsFor(it.row.id))}
           >
             <MarkedImageCard
