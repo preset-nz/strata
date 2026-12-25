@@ -7,6 +7,7 @@ import { SnackbarViewport } from "@/components/ui/snackbar"
 import { cn } from "@/lib/utils"
 import { useSelection } from "@/stores/selection"
 import type { ImportedRow } from "../contact-sheet/api"
+import { HISTORY_CHANGED } from "../curation/marks"
 import {
   listImages,
   purgeImages,
@@ -161,6 +162,8 @@ export function TrashSheet({ direction, cellSize, onLibraryChanged }: Props) {
           void reset()
         })
       )
+      // Edit > Undo and Redo can move an image out of or into the Trash.
+      offs.push(await listen(HISTORY_CHANGED, () => void reset()))
       if (cancelled) for (const o of offs) o()
     })()
     return () => {

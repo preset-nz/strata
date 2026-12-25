@@ -2,6 +2,7 @@ mod collection;
 mod curation;
 mod db;
 mod describe;
+mod duplicates;
 mod history;
 mod ingest;
 mod library;
@@ -816,6 +817,7 @@ async fn list_images(
     only_deleted: Option<bool>,
     query: Option<String>,
     settled: Option<bool>,
+    in_review: Option<bool>,
 ) -> Result<Vec<ImportedRow>, String> {
     let limit = limit.clamp(1, 1000);
     let offset = offset.max(0);
@@ -848,6 +850,7 @@ async fn list_images(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let where_sql = duplicates::filter(where_sql, in_review.unwrap_or(false));
     let hits = ranked_hits(
         &state,
         query.as_deref(),
@@ -1135,6 +1138,7 @@ async fn library_count(
     only_deleted: Option<bool>,
     query: Option<String>,
     settled: Option<bool>,
+    in_review: Option<bool>,
 ) -> Result<i64, String> {
     let filter_buckets = buckets
         .as_ref()
@@ -1163,6 +1167,7 @@ async fn library_count(
             .map(|k| (k, project_folder.as_deref())),
         deleted,
     );
+    let where_sql = duplicates::filter(where_sql, in_review.unwrap_or(false));
     let hits = ranked_hits(
         &state,
         query.as_deref(),
@@ -1260,6 +1265,87 @@ fn list_batches(state: State<'_, AppState>) -> Result<Vec<BatchSummary>, String>
     Ok(rows)
 }
 
+/// How many images wait to be reviewed as pixel duplicates.
+#[tauri::command]
+fn duplicate_count(state: State<'_, AppState>) -> Result<i64, String> {
+    let conn = state.db.0.lock().unwrap();
+    duplicates::count(&conn).map_err(|e| e.to_string())
+}
+
+/// What an image waiting for review duplicates, and what differs; `None` when
+/// it isn't waiting.
+#[tauri::command]
+fn duplicate_review(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<duplicates::Review>, String> {
+    let conn = state.db.0.lock().unwrap();
+    duplicates::review(&conn, &id).map_err(|e| e.to_string())
+}
+
+/// "Keep both" on images that have a pixel hash; one undo step. Returns the
+/// ids it settled.
+#[tauri::command]
+fn duplicate_keep_both(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let (changed, step) = {
+        let conn = state.db.0.lock().unwrap();
+        duplicates::keep_both_step(&conn, &ids).map_err(|e| e.to_string())?
+    };
+    record(&app, &history, step);
+    if !changed.is_empty() {
+        let _ = app.emit("library://images-kept", &changed);
+    }
+    Ok(changed)
+}
+
+/// Move to Trash as the decision on a waiting image; one undo step, whose
+/// number the snackbar's Undo takes back. `None` when it wasn't waiting.
+#[tauri::command]
+fn duplicate_trash(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    id: String,
+) -> Result<Option<u64>, String> {
+    let step = {
+        let conn = state.db.0.lock().unwrap();
+        duplicates::trash_step(&conn, &id).map_err(|e| e.to_string())?
+    };
+    let Some(step) = step else {
+        return Ok(None);
+    };
+    let number = history.push(step);
+    preset_app_kit::refresh_history(&app);
+    let _ = app.emit("library://images-trashed", [&id]);
+    Ok(Some(number))
+}
+
+/// The snackbar's Undo for `duplicate_trash`: takes back that step, so Edit ›
+/// Undo doesn't offer it again.
+#[tauri::command]
+fn duplicate_trash_undo(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: State<'_, history::Curation>,
+    id: String,
+    step: u64,
+) -> Result<(), String> {
+    let taken = {
+        let conn = state.db.0.lock().unwrap();
+        history.take_back(&conn, step)?
+    };
+    if taken {
+        preset_app_kit::refresh_history(&app);
+        let _ = app.emit("library://images-restored", [&id]);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn delete_image(
     app: AppHandle,
@@ -1292,6 +1378,16 @@ fn soft_delete(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<
         .chain(ids.iter().map(|id| id as &dyn rusqlite::ToSql))
         .collect();
     conn.prepare(&sql)?.execute(bound.as_slice())
+}
+
+fn restore(conn: &rusqlite::Connection, ids: &[String]) -> rusqlite::Result<usize> {
+    let placeholders = vec!["?"; ids.len()].join(", ");
+    let sql = format!(
+        "UPDATE images SET deleted_at = NULL, deleted_reason = NULL \
+         WHERE id IN ({placeholders}) AND deleted_at IS NOT NULL"
+    );
+    conn.prepare(&sql)?
+        .execute(rusqlite::params_from_iter(ids.iter()))
 }
 
 /// Hard-delete the catalog rows and filesystem artefacts for a single image.
@@ -1382,21 +1478,9 @@ fn restore_image(
     if ids.is_empty() {
         return Ok(0);
     }
-    let placeholders = vec!["?"; ids.len()].join(", ");
-    let sql = format!(
-        "UPDATE images SET deleted_at = NULL, deleted_reason = NULL \
-         WHERE id IN ({placeholders}) AND deleted_at IS NOT NULL"
-    );
-
     let n = {
         let conn = state.db.0.lock().unwrap();
-        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-        let bound: Vec<rusqlite::types::Value> = ids
-            .iter()
-            .map(|id| rusqlite::types::Value::Text(id.clone()))
-            .collect();
-        stmt.execute(rusqlite::params_from_iter(bound.iter()))
-            .map_err(|e| e.to_string())?
+        restore(&conn, &ids).map_err(|e| e.to_string())?
     };
     if n > 0 {
         let _ = app.emit("library://images-restored", &ids);
@@ -1872,6 +1956,7 @@ pub fn run() {
             ingest::metadata::backfill::schedule(metadata_handle, metadata_db, metadata_store);
 
             ingest::orientation::schedule(app.handle().clone(), db.clone(), store.clone());
+            ingest::pixels::schedule(app.handle().clone(), db.clone(), store.clone());
             ingest::provenance::backfill::schedule(app.handle().clone(), db.clone(), store.clone());
             {
                 let db = db.clone();
@@ -1955,6 +2040,11 @@ pub fn run() {
             get_image_details,
             image_paths,
             get_batch,
+            duplicate_count,
+            duplicate_review,
+            duplicate_keep_both,
+            duplicate_trash,
+            duplicate_trash_undo,
             delete_image,
             restore_image,
             purge_image,

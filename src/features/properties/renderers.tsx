@@ -10,6 +10,8 @@ import {
   COLOUR_SWATCH,
   type ColourLabel,
 } from "@/components/image-card/colour-label"
+import { formatBytes } from "@/lib/format-bytes"
+import { DATE_FORMAT } from "@/lib/format-date"
 import { VGA16_HEX, VGA16_LABEL, type Vga16Bucket } from "@/lib/vga16"
 import {
   DescribeKindRenderer,
@@ -105,13 +107,7 @@ const PathRenderer: FieldRenderer = ({ field, value, view }) => {
   )
 }
 
-const DATE_FMT = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-})
+const DATE_FMT = new Intl.DateTimeFormat(undefined, DATE_FORMAT)
 
 const DateRenderer: FieldRenderer = ({ field, value, view }) => {
   const iso = value as string | null | undefined
@@ -123,12 +119,6 @@ const DateRenderer: FieldRenderer = ({ field, value, view }) => {
       </ReadOnlyText>
     </FieldShell>
   )
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 const FileSizeRenderer: FieldRenderer = ({ field, value, view }) => {

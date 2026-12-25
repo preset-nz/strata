@@ -5,7 +5,9 @@
 //!
 //! A step carries both directions as closures over the catalog, so each
 //! curation command records exactly how to take itself back.
+//! Each step is numbered, so a snackbar's Undo can take back its own.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use preset_app_kit::History;
@@ -29,19 +31,39 @@ pub struct Step {
 
 #[derive(Default)]
 pub struct Curation {
-    undo: Mutex<Vec<Step>>,
-    redo: Mutex<Vec<Step>>,
+    undo: Mutex<Vec<(u64, Step)>>,
+    redo: Mutex<Vec<(u64, Step)>>,
+    recorded: AtomicU64,
 }
 
 impl Curation {
-    /// Record a step that has just been done. Clears what Redo had.
-    pub fn push(&self, step: Step) {
+    /// Record a step that has just been done. Clears what Redo had. Returns
+    /// the step's number.
+    pub fn push(&self, step: Step) -> u64 {
+        let number = self.recorded.fetch_add(1, Ordering::Relaxed);
         let mut undo = self.undo.lock().unwrap();
-        undo.push(step);
+        undo.push((number, step));
         if undo.len() > LIMIT {
             undo.remove(0);
         }
         self.redo.lock().unwrap().clear();
+        number
+    }
+
+    /// Undoes one step by number, wherever it is in Undo, and hands it to
+    /// Redo. False when it has been undone already or has fallen off.
+    pub fn take_back(&self, conn: &rusqlite::Connection, number: u64) -> Result<bool, String> {
+        let taken = {
+            let mut undo = self.undo.lock().unwrap();
+            let at = undo.iter().position(|(n, _)| *n == number);
+            at.map(|i| undo.remove(i))
+        };
+        let Some((number, step)) = taken else {
+            return Ok(false);
+        };
+        (step.undo)(conn).map_err(|e| format!("{} failed: {e}", step.label))?;
+        self.redo.lock().unwrap().push((number, step));
+        Ok(true)
     }
 
     fn step<R: Runtime>(&self, app: &AppHandle<R>, back: bool) -> Result<(), String> {
@@ -50,7 +72,7 @@ impl Curation {
         } else {
             (&self.redo, &self.undo)
         };
-        let Some(step) = from.lock().unwrap().pop() else {
+        let Some((number, step)) = from.lock().unwrap().pop() else {
             return Ok(());
         };
         let result = {
@@ -64,7 +86,7 @@ impl Curation {
         };
         match result {
             Ok(()) => {
-                to.lock().unwrap().push(step);
+                to.lock().unwrap().push((number, step));
                 let _ = app.emit(CHANGED_EVENT, ());
                 Ok(())
             }
@@ -76,17 +98,25 @@ impl Curation {
 
 impl History for Curation {
     fn undo_label(&self) -> Option<String> {
-        self.undo.lock().unwrap().last().map(|s| s.label.clone())
+        self.undo
+            .lock()
+            .unwrap()
+            .last()
+            .map(|(_, s)| s.label.clone())
     }
     fn redo_label(&self) -> Option<String> {
-        self.redo.lock().unwrap().last().map(|s| s.label.clone())
+        self.redo
+            .lock()
+            .unwrap()
+            .last()
+            .map(|(_, s)| s.label.clone())
     }
     fn undo_labels(&self) -> Vec<String> {
         self.undo
             .lock()
             .unwrap()
             .iter()
-            .map(|s| s.label.clone())
+            .map(|(_, s)| s.label.clone())
             .collect()
     }
     fn redo_labels(&self) -> Vec<String> {
@@ -95,7 +125,7 @@ impl History for Curation {
             .unwrap()
             .iter()
             .rev()
-            .map(|s| s.label.clone())
+            .map(|(_, s)| s.label.clone())
             .collect()
     }
     fn undo<R: Runtime>(&self, app: &AppHandle<R>) -> Result<(), String> {
@@ -142,5 +172,17 @@ mod tests {
         }
         assert_eq!(h.undo_labels().len(), LIMIT);
         assert_eq!(h.undo_labels()[0], "5");
+    }
+
+    #[test]
+    fn a_step_can_be_taken_back_out_of_order() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let h = Curation::default();
+        let first = h.push(step("Move Duplicate to Trash"));
+        h.push(step("Favourite"));
+        assert_eq!(h.take_back(&conn, first), Ok(true));
+        assert_eq!(h.undo_labels(), ["Favourite"]);
+        assert_eq!(h.redo_label().as_deref(), Some("Move Duplicate to Trash"));
+        assert_eq!(h.take_back(&conn, first), Ok(false), "already taken back");
     }
 }

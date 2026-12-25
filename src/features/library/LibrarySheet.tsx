@@ -10,6 +10,7 @@ import type { SortKey } from "@/components/shell/sort-keys"
 import { SnackbarViewport } from "@/components/ui/snackbar"
 import { MarkedImageCard } from "@/features/curation/MarkedImageCard"
 import { putRows } from "@/features/curation/marks"
+import { nextAfter } from "@/features/duplicates/rules"
 import { Quickview } from "@/features/quickview/Quickview"
 import type { Orientation } from "@/lib/orientation"
 import type { Vga16Bucket } from "@/lib/vga16"
@@ -51,6 +52,7 @@ export function emptyLabelFor(f: {
   batchId?: string | null
   collectionId?: string | null
   projectKey?: string | null
+  inReview?: boolean
 }): string {
   const narrowed =
     (f.query?.trim() ?? "") !== "" ||
@@ -59,7 +61,8 @@ export function emptyLabelFor(f: {
     (f.labels?.length ?? 0) > 0 ||
     f.batchId != null ||
     f.collectionId != null ||
-    f.projectKey != null
+    f.projectKey != null ||
+    f.inReview === true
   return narrowed
     ? "No images match."
     : "Nothing imported yet — drop a folder or click Add."
@@ -84,6 +87,8 @@ type Props = {
   groupMenus?: (imageIds: string[]) => GroupMenu[]
   /** Show only this project's images. */
   projectKey?: string | null
+  /** Show only the pixel duplicates waiting for a decision. */
+  inReview?: boolean
   cellSize?: number
   onLibraryChanged?: () => void
 }
@@ -101,6 +106,7 @@ export function LibrarySheet({
   reloadToken,
   groupMenus,
   projectKey,
+  inReview,
   cellSize,
   onLibraryChanged,
 }: Props) {
@@ -123,7 +129,11 @@ export function LibrarySheet({
     projectKey,
     query,
     settled,
+    inReview,
   })
+  // The grid's ids as they stand, for the listeners below.
+  const gridRef = useRef<string[]>([])
+  gridRef.current = items.map((c) => c.key)
   const pendingUndoRef = useRef<Map<string, { cell: Cell; idx: number }>>(
     new Map()
   )
@@ -202,6 +212,7 @@ export function LibrarySheet({
       projectKey,
       query,
       settled,
+      inReview,
     }
     // `reset` must zero `offsetRef` and hold `loadingRef` in the same commit
     // that kicks off the fetch: deferring that past an await lets a
@@ -220,6 +231,7 @@ export function LibrarySheet({
     projectKey,
     query,
     settled,
+    inReview,
     reloadToken,
   ])
 
@@ -234,14 +246,46 @@ export function LibrarySheet({
     return () => off?.()
   }, [reset, onLibraryChanged])
 
+  // In To review, a decided image hands its selection to the next one. An id
+  // that wasn't in the grid may be the older image the others are compared
+  // with, which changes who waits: ask again.
+  const decided = useCallback(
+    (ids: Set<string>) => {
+      if (!queryRef.current.inReview) return
+      const sel = useSelection.getState().selection
+      if (sel.kind === "image") {
+        const next = nextAfter(gridRef.current, [...ids], sel.id)
+        if (next) useSelection.getState().selectImage(next)
+      }
+      if ([...ids].some((id) => !gridRef.current.includes(id))) void reset()
+    },
+    [reset]
+  )
+
   useEffect(() => {
     const offs: UnlistenFn[] = []
     let cancelled = false
     ;(async () => {
       offs.push(
+        await listen<string[]>("library://images-kept", (e) => {
+          if (!queryRef.current.inReview) return
+          const ids = new Set(e.payload)
+          decided(ids)
+          setItems((prev) => {
+            const next = prev.filter((c) => !ids.has(c.key))
+            offsetRef.current = Math.max(
+              0,
+              offsetRef.current - (prev.length - next.length)
+            )
+            return next
+          })
+        })
+      )
+      offs.push(
         await listen<string[]>("library://images-trashed", (e) => {
           const ids = new Set(e.payload)
           if (ids.size === 0) return
+          decided(ids)
           setItems((prev) => {
             const next: Cell[] = []
             prev.forEach((cell, idx) => {
@@ -269,6 +313,16 @@ export function LibrarySheet({
         await listen<string[]>("library://images-restored", (e) => {
           const ids = e.payload
           if (ids.length === 0) return
+          // Who waits is worked out again, so ask rather than put back. So
+          // is an image trashed before the grid was last reloaded, as when
+          // the last decision has just closed To review.
+          const known = (id: string) =>
+            pendingUndoRef.current.has(id) || gridRef.current.includes(id)
+          if (queryRef.current.inReview || !ids.every(known)) {
+            void reset()
+            onLibraryChanged?.()
+            return
+          }
           setItems((prev) => {
             const next = [...prev]
             const captured = ids
@@ -294,7 +348,7 @@ export function LibrarySheet({
       cancelled = true
       for (const o of offs) o()
     }
-  }, [onLibraryChanged])
+  }, [onLibraryChanged, decided, reset])
 
   // Plain click selects one, Cmd+click toggles, Shift+click takes the range
   // from the anchor in grid order.
@@ -321,6 +375,7 @@ export function LibrarySheet({
     batchId,
     collectionId,
     projectKey,
+    inReview,
   })
 
   const targetsFor = (id: string) =>

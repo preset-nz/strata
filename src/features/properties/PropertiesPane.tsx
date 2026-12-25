@@ -2,6 +2,7 @@ import { PropertyPanel, registerBuiltinRenderers } from "@preset.nz/facets"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo } from "react"
 import { useDescribe } from "@/features/describe/use-describe"
+import { DuplicatePanel } from "@/features/duplicates/DuplicatePanel"
 import { useSelection } from "@/stores/selection"
 import { DescribeSummary } from "./DescribeSummary"
 import { filledScope } from "./hide-empty"
@@ -70,6 +71,7 @@ export function PropertiesPane({ hideEmpty }: { hideEmpty: boolean }) {
         </h2>
       </header>
       <div className="flex-1 overflow-auto" inert={stale}>
+        {imageId && <DuplicatePanel key={imageId} id={imageId} />}
         {selection.kind === "images" ? (
           <div>
             <p className="text-muted-foreground p-3 text-xs">

@@ -25,8 +25,8 @@ pub fn open_upright(path: &Path) -> Result<DynamicImage> {
     Ok(img)
 }
 
-pub fn generate(store: &StoreRoot, stored_path: &Path, hash_hex: &str) -> Result<()> {
-    let img = open_upright(stored_path)?;
+/// The thumbnails of an already decoded, upright picture.
+pub fn write(store: &StoreRoot, img: &DynamicImage, hash_hex: &str) -> Result<()> {
     let (w, h) = img.dimensions();
     let longest = w.max(h);
 
@@ -92,7 +92,7 @@ mod tests {
         let hash = "abcdef";
         std::fs::create_dir_all(store.thumb_path(hash, 256).parent().unwrap()).unwrap();
 
-        generate(&store, &source, hash).unwrap();
+        write(&store, &open_upright(&source).unwrap(), hash).unwrap();
 
         let thumb = image::open(store.thumb_path(hash, 256)).unwrap().to_rgb8();
         assert_eq!(thumb.dimensions(), (20, 40));

@@ -1,4 +1,4 @@
-import { Heart, Images, Trash } from "@phosphor-icons/react"
+import { CopySimple, Heart, Images, Trash } from "@phosphor-icons/react"
 import { usePersistedState } from "@preset.nz/preferences"
 import { Rail, RailRow, RailSection, RailSort } from "@preset.nz/ux-kit"
 import { useState } from "react"
@@ -8,6 +8,7 @@ import {
   type ColourLabel,
 } from "@/components/image-card/colour-label"
 import { readStrataImagePayload } from "@/components/image-card/use-draggable-card"
+import { reviewRow } from "@/features/duplicates/rules"
 import type { BatchSummary } from "@/features/library/api"
 import {
   ORIENTATION_LABEL,
@@ -64,6 +65,10 @@ type Props = {
   libraryTotal: number
   libraryActive: boolean
   onSelectLibrary: () => void
+  /** Pixel duplicates waiting for a decision, and whether the grid shows them. */
+  waitingCount: number
+  reviewing: boolean
+  onSelectReview: () => void
   /** When true, filter sections (Content colour / Label / Imports) are dimmed
    * and read-only — they don't apply to the active panel (e.g. Trash). The
    * underlying selection state is preserved so returning to Library restores
@@ -108,6 +113,9 @@ export function LeftRail({
   libraryTotal,
   libraryActive,
   onSelectLibrary,
+  waitingCount,
+  reviewing,
+  onSelectReview,
   filtersDisabled,
   savedSearches,
   savedSearchCount,
@@ -134,6 +142,8 @@ export function LeftRail({
   const toggle = (id: SectionId) =>
     setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }))
 
+  const review = reviewRow(waitingCount, reviewing)
+
   return (
     <Rail>
       <RailRow
@@ -152,6 +162,24 @@ export function LeftRail({
         selected={libraryActive}
         onClick={onSelectLibrary}
       />
+      {review.shown && (
+        <RailRow
+          variant="nav"
+          leading={
+            <CopySimple
+              weight="bold"
+              className={cn(
+                "size-3 shrink-0",
+                review.open ? "text-foreground" : "text-muted-foreground"
+              )}
+            />
+          }
+          label="To review"
+          count={waitingCount}
+          selected={review.open}
+          onClick={onSelectReview}
+        />
+      )}
       <RailSection
         id="searches"
         title="Searches"

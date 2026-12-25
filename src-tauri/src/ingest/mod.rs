@@ -3,6 +3,7 @@ pub mod hash;
 pub mod job;
 pub mod metadata;
 pub mod orientation;
+pub mod pixels;
 pub mod provenance;
 pub mod scan;
 pub mod stages;
