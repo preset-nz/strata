@@ -39,6 +39,8 @@ export type ImagesQuery = {
    * joins. Off while the user is still typing (last word a prefix, words only).
    */
   settled?: boolean
+  /** Only the pixel duplicates waiting for a decision. */
+  inReview?: boolean
 }
 
 export function listImages(
@@ -61,6 +63,7 @@ export function listImages(
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
     settled: opts?.settled,
+    inReview: opts?.inReview,
   })
 }
 
@@ -92,6 +95,8 @@ export type CountQuery = {
   query?: string
   /** As `ImagesQuery.settled`. */
   settled?: boolean
+  /** As `ImagesQuery.inReview`. */
+  inReview?: boolean
 }
 
 export function deleteImages(ids: string[]): Promise<number> {
@@ -118,5 +123,6 @@ export function libraryCount(opts?: CountQuery): Promise<number> {
     onlyDeleted: opts?.onlyDeleted,
     query: opts?.query || undefined,
     settled: opts?.settled,
+    inReview: opts?.inReview,
   })
 }

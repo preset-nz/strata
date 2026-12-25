@@ -15,6 +15,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::history::Step;
+
 /// True for a row `i` of `images` that is waiting. The `+` keeps SQLite on the
 /// pixel hash index rather than the one on `deleted_at`.
 const WAITING: &str = "i.deleted_at IS NULL AND i.pixel_kept_at IS NULL \
@@ -57,6 +59,37 @@ pub fn set_keep_both(conn: &Connection, ids: &[String], keep: bool) -> Result<Ve
     }
     tx.commit()?;
     Ok(changed)
+}
+
+/// "Keep Both" as one undo step, with the ids it settled; no step when none.
+pub fn keep_both_step(conn: &Connection, ids: &[String]) -> Result<(Vec<String>, Option<Step>)> {
+    let changed = set_keep_both(conn, ids, true)?;
+    if changed.is_empty() {
+        return Ok((changed, None));
+    }
+    let (undo, redo) = (changed.clone(), changed.clone());
+    let step = Step {
+        label: "Keep Both".into(),
+        undo: Box::new(move |conn| set_keep_both(conn, &undo, false).map(drop)),
+        redo: Box::new(move |conn| set_keep_both(conn, &redo, true).map(drop)),
+    };
+    Ok((changed, Some(step)))
+}
+
+/// Moves a waiting image to the Trash, as one undo step. `None`, and nothing
+/// moved, when it isn't waiting.
+pub fn trash_step(conn: &Connection, id: &str) -> Result<Option<Step>> {
+    if review(conn, id)?.is_none() {
+        return Ok(None);
+    }
+    let ids = vec![id.to_string()];
+    crate::soft_delete(conn, &ids)?;
+    let (undo, redo) = (ids.clone(), ids);
+    Ok(Some(Step {
+        label: "Move Duplicate to Trash".into(),
+        undo: Box::new(move |conn| Ok(crate::restore(conn, &undo).map(drop)?)),
+        redo: Box::new(move |conn| Ok(crate::soft_delete(conn, &redo).map(drop)?)),
+    }))
 }
 
 /// One fact about both images: the reference's and the waiting one's.

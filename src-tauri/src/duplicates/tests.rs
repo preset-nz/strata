@@ -196,3 +196,56 @@ fn the_waiting_query_looks_copies_up_by_pixel_hash() {
     drop(conn);
     std::fs::remove_dir_all(dir).ok();
 }
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn keep_both_undoes_and_redoes() {
+    let (db, dir) = same_picture(&["a", "b"]);
+    let step = {
+        let conn = db.0.lock().unwrap();
+        assert!(keep_both_step(&conn, &ids(&["alone"])).unwrap().1.is_none());
+        let (changed, step) = keep_both_step(&conn, &ids(&["b"])).unwrap();
+        assert_eq!(changed, ids(&["b"]));
+        step.unwrap()
+    };
+    assert_eq!(step.label, "Keep Both");
+    assert_eq!(waiting(&db), []);
+    (step.undo)(&db.0.lock().unwrap()).unwrap();
+    assert_eq!(waiting(&db), pairs(&[("b", "a")]));
+    (step.redo)(&db.0.lock().unwrap()).unwrap();
+    assert_eq!(waiting(&db), []);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn moving_a_duplicate_to_the_trash_undoes_and_redoes() {
+    let (db, dir) = same_picture(&["a", "b"]);
+    let step = {
+        let conn = db.0.lock().unwrap();
+        assert!(
+            trash_step(&conn, "a").unwrap().is_none(),
+            "the reference doesn't wait"
+        );
+        trash_step(&conn, "b").unwrap().unwrap()
+    };
+    assert_eq!(step.label, "Move Duplicate to Trash");
+    let trashed = || -> i64 {
+        db.0.lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE deleted_at IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!((trashed(), waiting(&db)), (1, vec![]));
+    (step.undo)(&db.0.lock().unwrap()).unwrap();
+    assert_eq!((trashed(), waiting(&db)), (0, pairs(&[("b", "a")])));
+    (step.redo)(&db.0.lock().unwrap()).unwrap();
+    assert_eq!((trashed(), waiting(&db)), (1, vec![]));
+    std::fs::remove_dir_all(dir).ok();
+}

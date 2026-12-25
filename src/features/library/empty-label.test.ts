@@ -18,6 +18,7 @@ describe("emptyLabelFor", () => {
       { batchId: "b" },
       { collectionId: "c" },
       { projectKey: "p" },
+      { inReview: true },
     ]
     for (const f of narrowed) {
       expect(emptyLabelFor({ ...none, ...f })).toBe("No images match.")

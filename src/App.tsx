@@ -54,6 +54,8 @@ import {
   useDescribe,
   useDescribeFeed,
 } from "./features/describe/use-describe"
+import { duplicateCount } from "./features/duplicates/api"
+import { reviewRow } from "./features/duplicates/rules"
 import {
   type PrescanSummary,
   prescan,
@@ -134,13 +136,14 @@ type LibraryCounts = {
   batches: BatchSummary[]
   trashed: number
   labels: Record<LabelSelector, number>
+  waiting: number
 }
 
 // Pure fetch — no state. Keeping it outside the component lets the mount
 // effect apply the result in a promise callback instead of calling a
 // setState-bearing function synchronously.
 async function fetchLibraryCounts(): Promise<LibraryCounts> {
-  const [total, counts, orientationRows, batches, trashed, labelRows] =
+  const [total, counts, orientationRows, batches, trashed, labelRows, waiting] =
     await Promise.all([
       libraryCount(),
       listBucketCounts(),
@@ -148,6 +151,7 @@ async function fetchLibraryCounts(): Promise<LibraryCounts> {
       listBatches(),
       libraryCount({ onlyDeleted: true }),
       listLabelCounts(),
+      duplicateCount(),
     ])
   const buckets = { ...EMPTY_BUCKET_COUNTS }
   for (const { bucket, count } of counts) buckets[bucket] = count
@@ -159,7 +163,7 @@ async function fetchLibraryCounts(): Promise<LibraryCounts> {
   for (const { label, count } of labelRows) {
     if (label in labels) labels[label as LabelSelector] = count
   }
-  return { total, buckets, orientations, batches, trashed, labels }
+  return { total, buckets, orientations, batches, trashed, labels, waiting }
 }
 
 // Left rail needs ~200px to render its longest section heading without
@@ -283,6 +287,11 @@ function AppShell() {
   // removed from the collection it shows).
   const [reloadToken, setReloadToken] = useState(0)
   const [trashCount, setTrashCount] = useState(0)
+  const [waitingCount, setWaitingCount] = useState(0)
+  // The grid shows only the pixel duplicates waiting for a decision.
+  const [reviewing, setReviewing] = useState(false)
+  const reviewingRef = useRef(reviewing)
+  reviewingRef.current = reviewing
   const moveToTrash = useMoveToTrash()
   const onTrashDrop = useCallback(
     (ids: string[]) => {
@@ -315,6 +324,7 @@ function AppShell() {
   const onSelectTrash = useCallback(() => {
     leaveIngestView()
     setPanel("trash")
+    setReviewing(false)
     setSelectedBatchId(null)
     if (selection.kind !== "none") clear()
   }, [leaveIngestView, selection.kind, clear])
@@ -322,6 +332,7 @@ function AppShell() {
   const onSelectLibrary = useCallback(() => {
     leaveIngestView()
     setPanel("library")
+    setReviewing(false)
     setSelectedBatchId(null)
     if (selection.kind === "batch") clear()
   }, [leaveIngestView, selection.kind, clear])
@@ -346,6 +357,9 @@ function AppShell() {
     setBatches(c.batches)
     setTrashCount(c.trashed)
     setLabelCounts(c.labels)
+    setWaitingCount(c.waiting)
+    // The last one decided: nothing left to show, so back to the library.
+    setReviewing((prev) => reviewRow(c.waiting, prev).open)
     // list_batches hides batches that no longer have any live images, so a
     // batch can vanish from the rail while it is still the active filter —
     // trash its last image and the row backing the filter is gone. Drop the
@@ -358,12 +372,14 @@ function AppShell() {
 
   // Imperative refresh, for event listeners and child callbacks.
   const refreshCounts = useCallback(async () => {
+    // What a waiting image is compared with moves with the same changes.
+    void queryClient.invalidateQueries({ queryKey: ["duplicate-review"] })
     try {
       applyCounts(await fetchLibraryCounts())
     } catch (e) {
       console.error("refreshCounts failed:", e)
     }
-  }, [applyCounts])
+  }, [applyCounts, queryClient])
 
   useEffect(() => {
     let cancelled = false
@@ -406,6 +422,17 @@ function AppShell() {
       offs.push(
         await listen("orientation://backfill-done", () => {
           void refreshCounts()
+        })
+      )
+      offs.push(
+        await listen("library://images-kept", () => {
+          void refreshCounts()
+        })
+      )
+      offs.push(
+        await listen("pixels://backfill-done", () => {
+          void refreshCounts()
+          if (reviewingRef.current) setReloadToken((t) => t + 1)
         })
       )
       offs.push(
@@ -503,10 +530,29 @@ function AppShell() {
       setSelectedBatchId(q.batchId)
       setSelectedCollectionId(q.collectionId)
       setSelectedProjectKey(q.projectKey)
+      // A saved search is over the whole library.
+      setReviewing(false)
       setSortState({ key: q.sort, direction: q.direction })
     },
     [leaveIngestView, setSortState, searchTiming.jump]
   )
+
+  // To review starts with every waiting image on screen, so the row's count and
+  // the grid agree; search and filters narrow from there.
+  const onSelectReview = useCallback(() => {
+    leaveIngestView()
+    setPanel("library")
+    setReviewing(true)
+    setSearchText("")
+    searchTiming.jump("")
+    setSelectedBuckets(new Set())
+    setSelectedOrientations(new Set())
+    setSelectedLabels(new Set())
+    setSelectedBatchId(null)
+    setSelectedCollectionId(null)
+    setSelectedProjectKey(null)
+    if (selection.kind === "batch") clear()
+  }, [leaveIngestView, searchTiming.jump, selection.kind, clear])
 
   const collectionChanged = useCallback(() => {
     void refreshCounts()
@@ -706,7 +752,8 @@ function AppShell() {
     labelsForQuery.length > 0 ||
     selectedBatchId !== null ||
     selectedCollectionId !== null ||
-    selectedProjectKey !== null
+    selectedProjectKey !== null ||
+    reviewing
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reloadToken re-runs the count when membership changes
   useEffect(() => {
@@ -721,6 +768,7 @@ function AppShell() {
       projectKey: selectedProjectKey,
       query: searchQuery,
       settled: searchSettled,
+      inReview: reviewing,
     })
       .then((n) => {
         if (!cancelled) setQueriedCount(n)
@@ -740,6 +788,8 @@ function AppShell() {
     selectedProjectKey,
     searchQuery,
     searchSettled,
+    reviewing,
+    waitingCount,
     reloadToken,
   ])
 
@@ -926,6 +976,7 @@ function AppShell() {
         batchId={selectedBatchId}
         collectionId={selectedCollectionId}
         projectKey={selectedProjectKey}
+        inReview={reviewing}
         reloadToken={reloadToken}
         groupMenus={groupMenus}
         query={searchQuery}
@@ -940,6 +991,7 @@ function AppShell() {
     labelsForQuery,
     selectedCollectionId,
     selectedProjectKey,
+    reviewing,
     reloadToken,
     groupMenus,
     view,
@@ -1022,7 +1074,10 @@ function AppShell() {
             trashActive={panel === "trash"}
             onSelectTrash={onSelectTrash}
             libraryTotal={totalCount}
-            libraryActive={panel === "library"}
+            libraryActive={panel === "library" && !reviewing}
+            waitingCount={waitingCount}
+            reviewing={reviewing}
+            onSelectReview={onSelectReview}
             onSelectLibrary={onSelectLibrary}
             filtersDisabled={panel === "trash"}
             projectCount={proj.projects.filter((p) => !p.archived).length}
