@@ -30,6 +30,7 @@ run:
 # All quality gates. Checks only, never writes; `just fmt` fixes.
 [group('quality')]
 check:
+    just leaks
     ./node_modules/.bin/tsc -b --noEmit
     ./node_modules/.bin/biome check .
     ./node_modules/.bin/vite build --logLevel warn
@@ -38,6 +39,12 @@ check:
     cd src-tauri && cargo clippy --all-targets -- -D warnings
     cd src-tauri && cargo test
     just licences
+
+# A capability is named only in its own file or folder; the leaks from before
+# are listed in capability-leaks.toml, and that list only shrinks.
+[group('quality')]
+leaks *args:
+    python3 scripts/capability-leaks.py {{args}}
 
 # Describe and search by meaning against a real model server (oMLX, LM Studio). Needs STRATA_LIVE_API_KEY; see src-tauri/src/live_tests.rs. Not part of `check`.
 [group('quality')]

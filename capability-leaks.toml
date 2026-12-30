@@ -1,0 +1,61 @@
+# What `just leaks` checks: a capability (a node type, an effect, a layer kind)
+# is named only in its own file or folder and in the app's interface (`wiring`).
+# How it works: the top of scripts/capability-leaks.py.
+#
+# `quoted` is for everyday words, which count only as a string or a Rust variant.
+# [exempt] holds the leaks there were when the check came. It only shrinks.
+
+# A new kind of anything starts here, and is checked from its first file.
+[[kind]]
+name = "capabilities"
+home = ["capabilities/{id}.rs", "capabilities/{id}/**"]
+from_files = true
+
+[[kind]]
+name = "stages of an import"
+home = ["src-tauri/src/ingest/stages/{id}.rs", "src-tauri/src/{id}/**", "src/features/{id}/**"]
+from_files = ["src-tauri/src/ingest/stages/{id}.rs"]
+names = ["describe"]
+not = ["mod"]
+wiring = ["src-tauri/src/ingest/stages/mod.rs"]
+quoted = ["description"]
+
+[exempt]
+"describe" = [
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/ingest/job.rs",
+    "src-tauri/src/ingest/stages/description.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/menu.rs",
+    "src-tauri/src/preferences.rs",
+    "src/App.tsx",
+    "src/SettingsApp.tsx",
+    "src/features/contact-sheet/api.ts",
+    "src/features/properties/DescribeRenderers.tsx",
+    "src/features/properties/DescribeSummary.tsx",
+    "src/features/properties/PropertiesPane.tsx",
+    "src/features/properties/renderers.tsx",
+    "src/features/properties/scopes.ts",
+]
+"description" = [
+    "src-tauri/src/describe/edit.rs",
+    "src/SettingsApp.tsx",
+    "src/features/contact-sheet/api.ts",
+    "src/features/describe/format.ts",
+    "src/features/properties/DescribeRenderers.tsx",
+    "src/features/properties/scopes.ts",
+]
+"palette" = [
+    "src-tauri/src/db/mod.rs",
+    "src-tauri/src/ingest/job.rs",
+    "src-tauri/src/ingest/remake.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/menu.rs",
+    "src/App.tsx",
+    "src/features/properties/PaletteExtract.tsx",
+    "src/features/properties/renderers.tsx",
+    "src/features/properties/scopes.ts",
+    "src/features/quickview/MarkerOverlay.tsx",
+    "src/features/quickview/Quickview.tsx",
+    "src/features/quickview/palette-markers.ts",
+]
