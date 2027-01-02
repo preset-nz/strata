@@ -75,18 +75,16 @@ const IMAGE_SCHEMA: PropertySchema = {
       description: "How the image was made, read from the file.",
       rows: [
         {
-          kind: "textarea",
+          kind: "long-text",
           id: "prompt",
           label: "Prompt",
           path: "prompt",
-          rows: 5,
         },
         {
-          kind: "textarea",
+          kind: "long-text",
           id: "negative",
           label: "Negative",
           path: "negative",
-          rows: 2,
         },
         { kind: "text", id: "model", label: "Model", path: "model" },
         [
@@ -312,11 +310,10 @@ const IMAGE_SCHEMA: PropertySchema = {
       title: "Caption and keywords",
       rows: [
         {
-          kind: "textarea",
+          kind: "long-text",
           id: "caption",
           label: "Caption",
           path: "caption",
-          rows: 3,
         },
         {
           kind: "keyword-chips",

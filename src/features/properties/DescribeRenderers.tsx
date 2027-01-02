@@ -96,7 +96,7 @@ export const DescribeTextRenderer: FieldRenderer = ({
       void edit({ field: "description", value: draft })
   }
   return (
-    <FieldShell label={field.label ?? field.id} view={view} top>
+    <FieldShell label={field.label ?? field.id} view={view} above>
       <textarea
         aria-label="Description"
         rows={4}

@@ -8,3 +8,10 @@
 @source "../node_modules/@preset.nz/agent-kit/src-ts";
 /* Tokens, palettes, fonts and the desktop-app base layer. */
 @import "@preset.nz/ux-kit/index.css";
+
+/* facets gives the label column at most 35% of a window this narrow and the
+   Settings window has no option to widen it, so the longest setting name was
+   cut off. */
+[data-settings] [style*="--facets-label-w"] {
+  --facets-label-w: 14rem !important;
+}
