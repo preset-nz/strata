@@ -107,6 +107,23 @@ const PathRenderer: FieldRenderer = ({ field, value, view }) => {
   )
 }
 
+// A sentence or more of text: the label goes above it, so the text has the
+// pane's whole width.
+const LongTextRenderer: FieldRenderer = ({ field, value, view }) => {
+  const text = value as string | null | undefined
+  return (
+    <FieldShell label={field.label ?? field.id} view={view} above>
+      <ReadOnlyText>
+        {text ? (
+          <span className="whitespace-pre-wrap">{text}</span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </ReadOnlyText>
+    </FieldShell>
+  )
+}
+
 const DATE_FMT = new Intl.DateTimeFormat(undefined, DATE_FORMAT)
 
 const DateRenderer: FieldRenderer = ({ field, value, view }) => {
@@ -172,6 +189,7 @@ export function registerStrataRenderers(): void {
   registerFieldRenderer("status-pill", StatusRenderer)
   registerFieldRenderer("date", DateRenderer)
   registerFieldRenderer("path", PathRenderer)
+  registerFieldRenderer("long-text", LongTextRenderer)
   registerFieldRenderer("file-size", FileSizeRenderer)
   registerFieldRenderer("keyword-chips", KeywordsRenderer)
   registerFieldRenderer("describe-source", DescribeSourceRenderer)

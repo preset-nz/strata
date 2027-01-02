@@ -83,11 +83,14 @@ export function SettingsApp() {
   return (
     <>
       <ThemeSync />
-      <SettingsWindow
-        onClose={() => void getCurrentWindow().close()}
-        persistKey="strata.settings"
-        extraGroups={extraGroups}
-      />
+      {/* `data-settings` scopes the wider label column in index.css. */}
+      <div data-settings className="contents">
+        <SettingsWindow
+          onClose={() => void getCurrentWindow().close()}
+          persistKey="strata.settings"
+          extraGroups={extraGroups}
+        />
+      </div>
     </>
   )
 }
